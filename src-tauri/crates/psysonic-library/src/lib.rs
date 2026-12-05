@@ -67,6 +67,7 @@ pub mod starred_browse;
 pub mod statistics;
 pub mod store;
 pub mod sync;
+mod tag_backfill_fresh;
 pub(crate) mod track_fts;
 
 pub use payload::{LibrarySyncIdlePayload, LibrarySyncProgressPayload};

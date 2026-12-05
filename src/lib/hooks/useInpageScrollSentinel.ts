@@ -35,7 +35,10 @@ export function useInpageScrollSentinel({
   // eslint-disable-next-line react-hooks/refs
   onIntersectRef.current = onIntersect;
 
+  /** Last state the observer reported; survives the observer delivering it already. */
+  const hitRef = useRef(false);
   const setIntersecting = useCallback((hit: boolean) => {
+    hitRef.current = hit;
     if (intersectingRef) intersectingRef.current = hit;
   }, [intersectingRef]);
 
@@ -76,11 +79,11 @@ export function useInpageScrollSentinel({
   useEffect(() => {
     const observer = observerInst.current;
     if (!observer || !active) return;
-    for (const entry of observer.takeRecords()) {
-      const hit = entry.isIntersecting;
-      setIntersecting(hit);
-      if (hit) onIntersectRef.current();
-    }
+    const pending = observer.takeRecords();
+    if (pending.length > 0) setIntersecting(Boolean(pending[pending.length - 1]?.isIntersecting));
+    // An observer reports changes only: a sentinel still in view after a load gets no new
+    // callback, so the drain fires on the current state rather than on pending records.
+    if (hitRef.current) onIntersectRef.current();
   }, [active, drainSignal, setIntersecting]);
 
   useEffect(() => () => {

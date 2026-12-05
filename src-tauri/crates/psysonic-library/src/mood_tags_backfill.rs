@@ -84,6 +84,9 @@ fn cursor_rowid(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 pub fn inspect_mood_tags_backfill(store: &LibraryStore) -> Result<MoodTagsInspectDto, String> {
+    store.with_conn_mut("mood_tags.mark_done_while_empty", |conn| {
+        crate::tag_backfill_fresh::mark_done_while_empty(conn, MOOD_TAGS_MIGRATION_ID)
+    })?;
     store.with_read_conn(|conn| {
         let total_tracks = count_live_tracks(conn)?;
 
@@ -131,7 +134,7 @@ pub fn run_mood_tags_backfill(store: &LibraryStore, app: &AppHandle) -> Result<(
     run_mood_tags_backfill_impl(store, Some(app))
 }
 
-fn run_mood_tags_backfill_impl(
+pub(crate) fn run_mood_tags_backfill_impl(
     store: &LibraryStore,
     app: Option<&AppHandle>,
 ) -> Result<(), String> {

@@ -78,6 +78,45 @@ describe('useInpageScrollSentinel', () => {
     expect(intersectingRef.current).toBe(true);
   });
 
+  // The album grid stopped at 600 of 800 loaded albums with the sentinel on screen:
+  // its intersection had already been delivered while the catalog chunk was loading,
+  // so takeRecords() held nothing when loading ended and the drain fired nothing.
+  it('fires again when the drain signal changes while the sentinel stays in view', () => {
+    const onIntersect = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ drainSignal }) =>
+        useInpageScrollSentinel({ active: true, onIntersect, drainSignal }),
+      { initialProps: { drainSignal: true } },
+    );
+
+    result.current(document.createElement('div'));
+    boundObserver().emit(true);
+    expect(onIntersect).toHaveBeenCalledTimes(1);
+
+    rerender({ drainSignal: false });
+
+    expect(onIntersect).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not fire on a drain signal change once the sentinel has left', () => {
+    const onIntersect = vi.fn();
+
+    const { result, rerender } = renderHook(
+      ({ drainSignal }) =>
+        useInpageScrollSentinel({ active: true, onIntersect, drainSignal }),
+      { initialProps: { drainSignal: true } },
+    );
+
+    result.current(document.createElement('div'));
+    boundObserver().emit(true);
+    boundObserver().emit(false);
+
+    rerender({ drainSignal: false });
+
+    expect(onIntersect).toHaveBeenCalledTimes(1);
+  });
+
   it('clears the visibility flag when the sentinel leaves the viewport', () => {
     const onIntersect = vi.fn();
     const intersectingRef = { current: false };

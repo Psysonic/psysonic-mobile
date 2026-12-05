@@ -79,6 +79,9 @@ fn cursor_rowid(conn: &Connection) -> Result<i64, rusqlite::Error> {
 
 pub fn inspect_genre_tags_backfill(store: &LibraryStore) -> Result<GenreTagsInspectDto, String> {
     store.with_conn_mut("genre_tags.ensure_schema", ensure_genre_tags_tables)?;
+    store.with_conn_mut("genre_tags.mark_done_while_empty", |conn| {
+        crate::tag_backfill_fresh::mark_done_while_empty(conn, GENRE_TAGS_MIGRATION_ID)
+    })?;
     store.with_read_conn(|conn| {
         let total_tracks = count_live_tracks(conn)?;
         if total_tracks == 0 {
@@ -121,7 +124,7 @@ pub fn run_genre_tags_backfill(store: &LibraryStore, app: &AppHandle) -> Result<
     run_genre_tags_backfill_impl(store, Some(app))
 }
 
-fn run_genre_tags_backfill_impl(
+pub(crate) fn run_genre_tags_backfill_impl(
     store: &LibraryStore,
     app: Option<&AppHandle>,
 ) -> Result<(), String> {
