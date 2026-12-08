@@ -677,6 +677,7 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
               }
             }
             TvSettingsGroup.About -> {
+              TvMotto(Modifier.padding(start = 20.dp, bottom = 2.dp))
               TvSettingRow(TvText.versionRow, "", value = version, onLeft = groupsEntry)
             }
           }
