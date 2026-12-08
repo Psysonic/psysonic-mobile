@@ -16,6 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -537,4 +540,14 @@ fun TvCover(
   ) {
     image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
   }
+}
+
+/**
+ * The suite's motto under the wordmark (sign-in, Settings › About): small, muted, the same in
+ * every language. TalkBack reads it in English, as it stands.
+ */
+@Composable
+fun TvMotto(modifier: Modifier = Modifier) {
+  val motto = stringResource(R.string.tv_motto)
+  TvLabel(motto, fontSize = 14.sp, color = TvColors.Subtext, modifier = modifier.clearAndSetSemantics { spokenLabel(motto, "en") })
 }

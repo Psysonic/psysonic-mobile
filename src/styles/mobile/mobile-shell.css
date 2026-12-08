@@ -98,6 +98,14 @@ html[data-mobile-app] .login-subtitle {
   font-size: 15px;
 }
 
+/* Settings › About: the motto above the version, as under the login wordmark. */
+.mobile-about-motto {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 15px;
+  margin: 0 0 var(--space-3);
+}
+
 /* "Restore from backup" (touch): a quiet text button under "Connect". */
 html[data-mobile-app] .login-restore--touch {
   margin-top: var(--space-4);

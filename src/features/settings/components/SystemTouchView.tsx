@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { ChevronRight, Download, ExternalLink, Globe, HardDrive, Info, Sliders } from 'lucide-react';
 import { version as appVersion } from '@/../package.json';
+import { PSYSONIC_SLOGAN } from '@/config/brand';
 import i18n from '@/lib/i18n';
 import { openExternalUrl as openUrl } from '@/lib/api/externalLink';
 import { useAuthStore } from '@/store/authStore';
@@ -148,6 +149,7 @@ export function SystemTouchView({
       </SettingsSubSection>
 
       <SettingsSubSection title={t('settings.aboutTitle')} icon={<Info size={16} />}>
+        <p className="mobile-about-motto">{PSYSONIC_SLOGAN}</p>
         <div className="mobile-list-group">
           <div className="mobile-list-row">
             <span className="mobile-list-row__label">{t('settings.aboutVersion')}</span>
