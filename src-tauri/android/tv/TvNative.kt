@@ -103,6 +103,13 @@ private fun TvApp(activity: ComponentActivity, web: TvWeb) {
   val state by web.state.collectAsState()
   val scope = rememberCoroutineScope()
   var askQuit by remember { mutableStateOf(false) }
+  // When the hint "press Back again to quit" was shown; it goes after its time.
+  var exitHintSince by remember { mutableStateOf<Long?>(null) }
+  LaunchedEffect(exitHintSince) {
+    if (exitHintSince == null) return@LaunchedEffect
+    delay(TvRules.EXIT_HINT_MS)
+    exitHintSince = null
+  }
 
   /** Quits for good: music off, the queue saved for the other devices, the process gone. */
   fun quit() {
@@ -120,10 +127,17 @@ private fun TvApp(activity: ComponentActivity, web: TvWeb) {
     }
   }
 
-  // The outermost Back: with music playing a question, keep listening in
-  // the background or quit; with nothing playing the app quits.
+  // The outermost Back: with music playing a question, keep listening in the background or
+  // quit; with nothing playing a hint first and a second Back quits (one Back with the
+  // setting off).
   BackHandler {
-    if (TvPlayer.state.value.playing || TvRadio.current.value != null) askQuit = true else quit()
+    val playing = TvPlayer.state.value.playing || TvRadio.current.value != null
+    val now = android.os.SystemClock.uptimeMillis()
+    when (TvRules.outermostBack(playing, TvLook.doubleBackExit.value, exitHintSince, now)) {
+      TvExit.Ask -> askQuit = true
+      TvExit.Hint -> exitHintSince = now
+      TvExit.Quit -> quit()
+    }
   }
 
   // Fixed rule: whenever the window has the focus and nothing on the screen does (the app
@@ -155,6 +169,7 @@ private fun TvApp(activity: ComponentActivity, web: TvWeb) {
       !s.loggedIn || server == null -> TvLogin(web)
       else -> TvHome(web, server)
     }
+    TvHintPill(TvText.exitHint, visible = exitHintSince != null, modifier = Modifier.align(Alignment.BottomCenter))
     if (askQuit) {
       TvQuitSheet(
         onBackground = {

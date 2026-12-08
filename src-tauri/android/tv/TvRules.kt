@@ -380,7 +380,25 @@ object TvRules {
     page != TvPage.Start -> TvBack.Page(TvPage.Start)
     else -> null
   }
+
+  /** How long the hint "press Back again to quit" stays; a second Back in that time quits. */
+  const val EXIT_HINT_MS = 2_000L
+
+  /**
+   * The outermost Back (start page, rail open). With music the question stays; without music
+   * the first Back shows the hint and a second one while it shows quits ([doubleBack] on),
+   * or one Back quits at once ([doubleBack] off). [hintSince]: when the hint was shown.
+   */
+  fun outermostBack(playing: Boolean, doubleBack: Boolean, hintSince: Long?, now: Long): TvExit = when {
+    playing -> TvExit.Ask
+    !doubleBack -> TvExit.Quit
+    hintSince != null && now - hintSince <= EXIT_HINT_MS -> TvExit.Quit
+    else -> TvExit.Hint
+  }
 }
+
+/** What the outermost Back does: ask (music plays), show the hint, or quit. */
+enum class TvExit { Ask, Hint, Quit }
 
 /**
  * When the TV reports its player to the hub link: a new song, play/pause, a jump in the song,
