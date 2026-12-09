@@ -99,7 +99,10 @@ fun TvLogin(web: TvWeb, onAdded: (() -> Unit)? = null) {
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(Modifier.width(310.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      Image(TvWordmark, contentDescription = "Psysonic", modifier = Modifier.width(240.dp))
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Image(TvWordmark, contentDescription = "Psysonic", modifier = Modifier.width(240.dp))
+        TvMotto()
+      }
       TvLabel(if (adding) TvText.addServerTitle else TvText.loginTitle, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text)
     }
 

@@ -31,6 +31,7 @@
     <img src="psy-suite/psysonic-mobile-light.svg" alt="Psysonic Mobile" width="360">
   </picture>
 </h1>
+<p align="center"><em>Unleash Your Music</em></p>
 
 ## Psysonic for iPhone, iPad, Android and Google TV
 
