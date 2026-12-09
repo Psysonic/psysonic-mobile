@@ -16,6 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
@@ -539,6 +546,26 @@ fun TvCover(
       .then(if (description != null) Modifier.semantics { spokenLabel(description) } else Modifier),
   ) {
     image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+  }
+}
+
+/**
+ * A short hint as a pill at the bottom centre (suite pattern): [text] from the language files,
+ * read out by TalkBack as a status, no focus. The caller decides how long it stays.
+ */
+@Composable
+fun TvHintPill(text: String, visible: Boolean, modifier: Modifier = Modifier) {
+  AnimatedVisibility(visible = visible, modifier = modifier.padding(bottom = 48.dp), enter = fadeIn(), exit = fadeOut()) {
+    TvLabel(
+      text,
+      fontSize = 18.sp,
+      color = TvColors.Text,
+      modifier = Modifier
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        .clip(RoundedCornerShape(50))
+        .background(TvColors.Surface0)
+        .padding(horizontal = 28.dp, vertical = 12.dp),
+    )
   }
 }
 

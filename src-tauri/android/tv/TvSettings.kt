@@ -675,6 +675,11 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                 returnTo = railRowFocus
                 sheet = TvSheet.Rail
               }
+              // Back twice to quit, with a hint after the first; off: one Back quits.
+              val doubleBack by TvLook.doubleBackExit.collectAsState()
+              TvSettingRow(
+                TvText.doubleBackRow, TvText.doubleBackRowNote, onLeft = groupsEntry, switchOn = doubleBack,
+              ) { TvLook.setDoubleBackExit(!doubleBack) }
             }
             TvSettingsGroup.About -> {
               TvMotto(Modifier.padding(start = 20.dp, bottom = 2.dp))
@@ -877,6 +882,8 @@ private fun TvSettingRow(
   arrow: Boolean = false,
   onLeft: FocusRequester,
   modifier: Modifier = Modifier,
+  // A switch at the end instead of a value: TalkBack says "on"/"off" and the change.
+  switchOn: Boolean? = null,
   onClick: () -> Unit = {},
 ) {
   val shape = RoundedCornerShape(12.dp)
@@ -886,7 +893,12 @@ private fun TvSettingRow(
       .fillMaxWidth()
       .heightIn(min = 68.dp)
       .focusProperties { left = onLeft }
-      .speaks(TvRules.spoken(title, note), value),
+      .speaks(TvRules.spoken(title, note), value) {
+        if (switchOn != null) {
+          role = Role.Switch
+          toggleableState = ToggleableState(switchOn)
+        }
+      },
     shape = ClickableShape(12),
     colors = TvFocus.colors(container = TvColors.Mantle),
     border = TvFocus.border(shape),
@@ -917,6 +929,7 @@ private fun TvSettingRow(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         )
       }
+      if (switchOn != null) TvSwitch(switchOn, focusedLook)
       if (arrow) TvLabel("›", fontSize = 22.sp, color = if (focusedLook) TvColors.Base else TvColors.Subtext)
     }
   }
