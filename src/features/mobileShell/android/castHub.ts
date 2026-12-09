@@ -1,3 +1,5 @@
+import { isDebugLoggingModeActive } from '@/lib/perf/debugLoggingMode';
+import { frontendDebugLog } from '@/lib/api/debugLog';
 import { isInOrbitSession } from '@/store/orbitRuntime';
 import { useCastModes, useCastQueueView } from './castQueueView';
 import { savePlayQueue } from '@/lib/api/subsonicPlayQueue';
@@ -8,7 +10,7 @@ import { receiverCoverUrl, useCastCover } from './castCover';
 import type { Track } from '@/lib/media/trackTypes';
 import { currentServerKeys, pausePhoneForCast, hubArtwork, hubBrowse, hubPlayableTracks, hubQueueWindow, resolveQueueMove, resolveQueuePlayIndex, toHubWsUrl, useHubStore } from '@/features/hub';
 import { buildInfiniteQueueCandidates, queueTrackIdentityKey, applyMappedQueue, registerCastQueueAdd, registerCastTrackSelection, resolveQueueTrack, usePlayerStore } from '@/features/playback';
-import { buildStreamUrl, buildStreamUrlForServer } from '@/lib/api/subsonicStreamUrl';
+import { buildOriginalStreamUrlForServer, buildStreamUrl, buildStreamUrlForServer } from '@/lib/api/subsonicStreamUrl';
 import { googleCast } from './googleCast';
 
 const key = 'psysonic.castHub';
@@ -38,6 +40,10 @@ export function startCastHub() {
   let target = '';
   let song: Song | undefined;
   let mediaUrl = '';
+  let mediaType = 'audio/mpeg';
+  const originalTypes: Readonly<Record<string, string>> = {
+    mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', opus: 'audio/ogg', ogg: 'audio/ogg', oga: 'audio/ogg',
+  };
   let confirmedPosition = 0;
   const presence = createCastPresence();
   let streamServer: string | undefined;
@@ -77,12 +83,42 @@ export function startCastHub() {
     queueIndex = castQueue.findIndex(t => t.id === song?.trackId);
     queueSent = '';
   }
+  async function probeRange(url: string, source: string) {
+    try {
+      const response = await fetch(url, {
+        headers: { Range: 'bytes=1024-1024' },
+        signal: AbortSignal.timeout(3000),
+        cache: 'no-store',
+      });
+      const range = response.headers.get('Content-Range');
+      const rangeMatches = range === null ? 'unavailable' : /^bytes 1024-1024\/(?:[0-9]+|\*)$/i.test(range);
+      frontendDebugLog('cast-seek', `range source=${source} status=${response.status} matches=${rangeMatches}`);
+      await response.body?.cancel();
+    } catch {
+      frontendDebugLog('cast-seek', `range source=${source} probe=unavailable`);
+    }
+  }
+  function setStream(trackId: string, track?: Track) {
+    recordServer(track?.serverId);
+    const originalType = originalTypes[track?.suffix?.toLowerCase() ?? ''];
+    const original = originalType && streamServer && buildOriginalStreamUrlForServer(streamServer, trackId);
+    const mp3 = () => track?.serverId
+      ? buildStreamUrlForServer(track.serverId, trackId, 0, 'mp3')
+      : buildStreamUrl(trackId, 0, 'mp3');
+    mediaUrl = original || mp3();
+    if (isDebugLoggingModeActive()) {
+      if (original) void probeRange(original, 'original');
+      void probeRange(original ? mp3() : mediaUrl, 'mp3');
+    }
+    mediaType = original ? originalType : 'audio/mpeg';
+    frontendDebugLog('cast-seek', `stream original=${Boolean(original)} type=${mediaType}`);
+  }
   function loadReceiver(current: Song, position: number) {
     const url = mediaUrl;
     const route = target;
     const load = (artworkUrl: string) => {
       if (song !== current || mediaUrl !== url || googleCast.getState().routeId !== route) return;
-      native!.load(url, current.title ?? '', position, current.artist ?? '', current.album ?? '', artworkUrl, current.durationSec ?? 0);
+      native!.load(url, current.title ?? '', position, current.artist ?? '', current.album ?? '', artworkUrl, current.durationSec ?? 0, mediaType);
     };
     load(receiverCoverUrl(streamServer, current.coverArt || castQueue[queueIndex]?.coverArt));
   }
@@ -92,8 +128,7 @@ export function startCastHub() {
     queueIndex = index;
     confirmedPosition = 0;
     song = { albumId: track.albumId, coverArt: track.coverArt, album: track.album, trackId: track.id, title: track.title, artist: track.artist, durationSec: track.duration, positionSec: 0 };
-    recordServer(track.serverId);
-    mediaUrl = track.serverId ? buildStreamUrlForServer(track.serverId, track.id, 0, 'mp3') : buildStreamUrl(track.id, 0, 'mp3');
+    setStream(track.id, track);
     loadReceiver(song, 0);
   }
   const playIndex = (index: number) => {
@@ -341,9 +376,7 @@ export function startCastHub() {
     if (target !== route || !song) return;
     if (!mediaUrl) {
       const track = usePlayerStore.getState().currentTrack;
-      recordServer(track?.id === song.trackId ? track.serverId : undefined);
-      mediaUrl = track?.serverId && track.id === song.trackId
-        ? buildStreamUrlForServer(track.serverId, song.trackId, 0, 'mp3') : buildStreamUrl(song.trackId, 0, 'mp3');
+      setStream(song.trackId, castQueue[queueIndex] ?? (track?.id === song.trackId ? track : undefined));
       confirmedPosition = song.positionSec ?? 0;
       loadReceiver(song, confirmedPosition);
     }
@@ -371,6 +404,11 @@ export function startCastHub() {
     publishCover(route, song);
     onFinished(state);
   };
+  const onDebug = (event: Event) => {
+    const { detail } = event as CustomEvent<unknown>;
+    if (typeof detail === 'string') frontendDebugLog('cast-seek', detail);
+  };
+  window.addEventListener('psysonic:cast-debug', onDebug);
   window.addEventListener('psysonic:cast-command', onCommand);
   // Positions only change during a session; route changes arrive as events anyway.
   const timer = setInterval(() => { if (googleCast.getState().status !== 'disconnected') native.refresh(); tick(); }, 1500);
@@ -387,5 +425,5 @@ export function startCastHub() {
       native.discover?.(hubWantsReceivers());
     }
   });
-  return () => { useCastQueueView.setState({ queue: null }); presence.stop(); stopMediaUpdates(); song = undefined; useCastCover.setState({ contentId: undefined, url: undefined }); unregisterSelection(); unregisterQueueAdd(); window.removeEventListener('psysonic:cast-command', onCommand); clearInterval(timer); unsubscribe(); native.discover?.(false); reset(); };
+  return () => { useCastQueueView.setState({ queue: null }); presence.stop(); stopMediaUpdates(); song = undefined; useCastCover.setState({ contentId: undefined, url: undefined }); unregisterSelection(); unregisterQueueAdd(); window.removeEventListener('psysonic:cast-command', onCommand); window.removeEventListener('psysonic:cast-debug', onDebug); clearInterval(timer); unsubscribe(); native.discover?.(false); reset(); };
 }

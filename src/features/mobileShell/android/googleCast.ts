@@ -26,7 +26,7 @@ declare global {
   interface Window {
     PsysonicGoogleCast?: {
       select(id: string): void;
-      load(url: string, title: string, position: number, artist: string, album: string, artworkUrl: string, duration: number): void;
+      load(url: string, title: string, position: number, artist: string, album: string, artworkUrl: string, duration: number, contentType: string): void;
       control(action: string, value: number): void;
       refresh(): void;
       scan(enabled: boolean): void;

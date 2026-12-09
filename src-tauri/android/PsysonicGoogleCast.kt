@@ -137,12 +137,14 @@ object PsysonicGoogleCast {
     private var seeking = false
     private var pendingSeek: Long? = null
     private var seekRequest = 0
+    private var reloadForSeek = false
 
     private fun resetSeek() {
         seekHandler.removeCallbacks(flushSeek)
         seekReadyAt = 0L
         trackSeekReadyAt = 0L
         seekGeneration++
+        reloadForSeek = false
         seeking = false
         pendingSeek = null
     }
@@ -171,6 +173,21 @@ object PsysonicGoogleCast {
         return now >= trackSeekReadyAt
     }
 
+    private fun seekDebug(message: String) {
+        val view = webView ?: return
+        val detail = JSONObject.quote(message)
+        view.post {
+            view.evaluateJavascript("window.dispatchEvent(new CustomEvent('psysonic:cast-debug', { detail: $detail }));", null)
+        }
+    }
+
+    private fun seekSnapshot(client: com.google.android.gms.cast.framework.media.RemoteMediaClient): String {
+        val status = client.mediaStatus
+        return "positionMs=${client.approximateStreamPosition} durationMs=${client.streamDuration} " +
+            "state=${status?.playerState} idleReason=${status?.idleReason} seekSupported=" +
+            "${status?.isMediaCommandSupported(MediaStatus.COMMAND_SEEK)}"
+    }
+
     private fun drainSeek(client: com.google.android.gms.cast.framework.media.RemoteMediaClient) {
         val position = pendingSeek ?: return
         if (seeking || client !== observedClient || !canSeek(client)) return
@@ -188,30 +205,52 @@ object PsysonicGoogleCast {
         val generation = seekGeneration
         val request = seekRequest
         val at = position.coerceAtMost(duration - 1)
-        val wasPlaying = client.isPlaying
-        client.seek(MediaSeekOptions.Builder().setPosition(at).build()).setResultCallback { result ->
-            if (generation == seekGeneration) {
-                seeking = false
-                // The command can be acknowledged before the receiver finishes buffering.
-                seekReadyAt = maxOf(seekReadyAt, SystemClock.uptimeMillis() + 400L)
-                if (pendingSeek == null && client === observedClient) {
-                    fun reloadAtPosition() {
-                        client.load(MediaLoadRequestData.Builder().setMediaInfo(media)
-                            .setAutoplay(wasPlaying).setCurrentTime(at).build())
-                    }
-                    if (!result.status.isSuccess) reloadAtPosition()
-                    else if (at >= 5000L) {
-                        seekHandler.postDelayed({
-                            val active = client.mediaStatus
-                            if (generation == seekGeneration && request == seekRequest && pendingSeek == null && !seeking &&
-                                client === observedClient && client.mediaInfo?.contentId == media.contentId &&
-                                active?.playerState in listOf(MediaStatus.PLAYER_STATE_PLAYING, MediaStatus.PLAYER_STATE_PAUSED) &&
-                                client.approximateStreamPosition < 2500L) reloadAtPosition()
-                        }, 1400L)
-                    }
+        fun stillCurrent() = generation == seekGeneration && request == seekRequest &&
+            client === observedClient && client.mediaInfo?.contentId == media.contentId
+        fun reloadAtPosition() {
+            reloadForSeek = true
+            seeking = true
+            val autoplay = client.mediaStatus?.playerState != MediaStatus.PLAYER_STATE_PAUSED
+            seekDebug("reload request=$request targetMs=$at ${seekSnapshot(client)}")
+            client.load(MediaLoadRequestData.Builder().setMediaInfo(media)
+                .setAutoplay(autoplay).setCurrentTime(at).build()).setResultCallback { result ->
+                if (generation == seekGeneration && client === observedClient) {
+                    seeking = false
+                    seekReadyAt = SystemClock.uptimeMillis() + 400L
+                    seekDebug("reload-result request=$request code=${result.status.statusCode} ${seekSnapshot(client)}")
+                    publishState()
+                    drainSeek(client)
                 }
-                drainSeek(client)
             }
+        }
+        if (reloadForSeek) {
+            reloadAtPosition()
+            return
+        }
+        seekDebug("send request=$request targetMs=$at ${seekSnapshot(client)}")
+        client.seek(MediaSeekOptions.Builder().setPosition(at).build()).setResultCallback { result ->
+            if (generation != seekGeneration || client !== observedClient) return@setResultCallback
+            seeking = false
+            seekDebug("result request=$request code=${result.status.statusCode} ${seekSnapshot(client)}")
+            seekReadyAt = SystemClock.uptimeMillis() + 400L
+            if (stillCurrent() && !result.status.isSuccess) {
+                reloadAtPosition()
+            } else if (stillCurrent() && at >= 5000L) {
+                val reportedPosition = client.approximateStreamPosition
+                val checkDelay = if (reportedPosition < 500L) 450L else 1400L
+                seekHandler.postDelayed({
+                    if (stillCurrent() && !seeking) {
+                        seekDebug("settled request=$request targetMs=$at ${seekSnapshot(client)}")
+                        val state = client.mediaStatus?.playerState
+                        if ((state == MediaStatus.PLAYER_STATE_PLAYING || state == MediaStatus.PLAYER_STATE_PAUSED) &&
+                            client.approximateStreamPosition < checkDelay + 1100L) {
+                            seekDebug("reset-detected request=$request")
+                            reloadAtPosition()
+                        }
+                    }
+                }, checkDelay)
+            }
+            drainSeek(client)
         }
     }
 
@@ -226,7 +265,7 @@ object PsysonicGoogleCast {
     }
 
     @JavascriptInterface
-    fun load(url: String, title: String, position: Double, artist: String, album: String, artworkUrl: String, duration: Double) {
+    fun load(url: String, title: String, position: Double, artist: String, album: String, artworkUrl: String, duration: Double, contentType: String) {
         activity?.runOnUiThread {
             val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
                 putString(MediaMetadata.KEY_TITLE, title)
@@ -234,7 +273,7 @@ object PsysonicGoogleCast {
                 if (album.isNotBlank()) putString(MediaMetadata.KEY_ALBUM_TITLE, album)
                 if (artworkUrl.startsWith("https://") || artworkUrl.startsWith("http://")) addImage(WebImage(Uri.parse(artworkUrl)))
             }
-            val media = MediaInfo.Builder(url).setContentType("audio/mpeg")
+            val media = MediaInfo.Builder(url).setContentType(contentType)
                 .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED).setMetadata(metadata)
                 .apply { if (duration.isFinite() && duration > 0) setStreamDuration((duration * 1000).toLong()) }
                 .build()
@@ -270,6 +309,7 @@ object PsysonicGoogleCast {
                 "volume" -> session.volume = value.coerceIn(0.0, 1.0)
                 "seek" -> if (value.isFinite() && (client.hasMediaSession() || lastMedia != null)) {
                     seekRequest++
+                    seekDebug("queued request=$seekRequest targetMs=${(value * 1000).toLong()} ${seekSnapshot(client)}")
                     pendingSeek = (value.coerceAtLeast(0.0) * 1000).toLong()
                     drainSeek(client)
                 }

@@ -1,4 +1,8 @@
 import { useCastQueueView } from './castQueueView';
+vi.mock('@/lib/api/subsonicStreamUrl', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/api/subsonicStreamUrl')>(),
+  buildOriginalStreamUrlForServer: vi.fn((_server: string, id: string) => `http://media.test/original?id=${id}`),
+}));
 import { useAuthStore } from '@/store/authStore';
 import { savePlayQueue } from '@/lib/api/subsonicPlayQueue';
 vi.mock('@/lib/api/subsonicPlayQueue', async importOriginal => ({
@@ -110,7 +114,7 @@ it('answers library requests and publishes Up next as the selected receiver', as
   let contentId = '';
   const bridge = {
     getState: () => JSON.stringify({ status: 'connected', routeId: 'nest', routes: [{ id: 'nest', name: 'Bedroom', deviceId: '0123456789abcdef0123456789abcdef' }], contentId, position: 12, playing: true }),
-    scan: vi.fn(), discover: vi.fn(), select: vi.fn(), refresh: vi.fn(), load: vi.fn((url: string, _title: string, _position: number, _artist: string, _album: string, _artwork: string) => { contentId = url; }), control: vi.fn(), endSession: vi.fn(),
+    scan: vi.fn(), discover: vi.fn(), select: vi.fn(), refresh: vi.fn(), load: vi.fn((url: string, _title: string, _position: number, _artist: string, _album: string, _artwork: string, _duration: number, _contentType: string) => { contentId = url; }), control: vi.fn(), endSession: vi.fn(),
   };
   window.PsysonicGoogleCast = bridge;
   useHubStore.setState({ enabled: true, joined: true, status: 'connected', url: 'http://hub.test', token: 'test' });
@@ -137,7 +141,7 @@ it('answers library requests and publishes Up next as the selected receiver', as
     await Promise.resolve();
     expect(bridge.load).toHaveBeenCalledWith(
       expect.stringContaining('id=one'), expect.any(String), expect.any(Number),
-      'Test Artist', 'Test Album', expect.stringMatching(/getCoverArt\.view\?id=album-cover&size=2000&/), expect.any(Number),
+      'Test Artist', 'Test Album', expect.stringMatching(/getCoverArt\.view\?id=album-cover&size=2000&/), expect.any(Number), 'audio/mpeg',
     );
     expect(messages).toContainEqual({ t: 'cover', trackId: 'one', mime: 'image/png', data: 'test-cover' });
     expect(useCastCover.getState()).toEqual({ contentId, url: 'data:image/png;base64,test-cover' });
@@ -157,9 +161,11 @@ it('answers library requests and publishes Up next as the selected receiver', as
       .toEqual(['album-first', 'album-second', 'queued-first', 'queued-second', 'later']);
     expect(useCastQueueView.getState().queue?.index).toBe(1);
     useAuthStore.setState({ infiniteQueueEnabled: true });
-    const standalone = makeTrack({ id: 'standalone' });
+    const standalone = makeTrack({ id: 'standalone', suffix: 'flac' });
     vi.mocked(buildInfiniteQueueCandidates).mockResolvedValue([makeTrack({ id: 'suggested' })]);
     usePlayerStore.getState().playTrack(standalone, [standalone]);
+    expect(bridge.load.mock.lastCall?.[0]).toBe('http://media.test/original?id=standalone');
+    expect(bridge.load.mock.lastCall?.[7]).toBe('audio/flac');
     castCommand('next');
     await vi.advanceTimersByTimeAsync(1500);
     expect(bridge.load.mock.lastCall?.[0]).toContain('id=suggested');
