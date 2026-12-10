@@ -39,7 +39,8 @@ export default function ArtistTourTouch({ artistName }: Props) {
     if (!enabled || !artistName) return;
     let cancelled = false;
     void fetchBandsintownEvents(artistName).then(events => {
-      if (!cancelled) setLoaded({ artist: artistName, events });
+      // Unavailable tour dates (null) hide the section like an empty list.
+      if (!cancelled) setLoaded({ artist: artistName, events: events ?? [] });
     });
     return () => { cancelled = true; };
   }, [artistName, enabled]);
