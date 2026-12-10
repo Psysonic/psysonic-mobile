@@ -43,6 +43,9 @@ const TV_COROUTINES = 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2';
 // The QR code on the TV (the hub guide's address): only the encoder is used.
 const TV_ZXING = 'com.google.zxing:core:3.5.4';
 
+/** Google's copy of Maven Central (see the Maven Central step). */
+const MAVEN_CENTRAL_MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/';
+
 /** Ends every line this script adds to build.gradle.kts (see the Gradle step). */
 const GRADLE_TAG = '// psysonic-gen';
 /** Markers of an older version of this script, which added each block only once. */
@@ -539,5 +542,39 @@ writeFileSync(gradleFile, gradle);
   root = root.replace(kotlinLine, (match, indent) => `${indent}classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${version}")`
     + (TV_BUILD ? `${eol}${indent}classpath("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${TV_KOTLIN}") ${GRADLE_TAG}` : ''));
   writeFileSync(rootGradleFile, root);
+}
+
+// ── Maven Central through Google's copy first. At busy times Maven Central answers GitHub's
+// runners with 429 Too Many Requests and the build fails while resolving its plugins; the copy
+// serves the same artifacts. Maven Central stays as the fallback after it.
+{
+  const androidDir = join(srcTauri, 'gen', 'android');
+  const mirror = (indent, eol) => `${indent}maven("${MAVEN_CENTRAL_MIRROR}") ${GRADLE_TAG}${eol}`;
+  for (const file of [join(androidDir, 'build.gradle.kts'), join(androidDir, 'buildSrc', 'build.gradle.kts')]) {
+    let text = readFileSync(file, 'utf8');
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    // Only this step's own lines go: the root script also holds the Kotlin step's tagged line.
+    text = text.split(/\r?\n/).filter(line => !(line.includes(MAVEN_CENTRAL_MIRROR) && line.trimEnd().endsWith(GRADLE_TAG))).join(eol);
+    if (!/^ *mavenCentral\(\)/m.test(text)) throw new Error(`${file}: no mavenCentral() to put the mirror before`);
+    text = text.replace(/^( *)mavenCentral\(\)/gm, (match, indent) => `${mirror(indent, eol)}${match}`);
+    writeFileSync(file, text);
+  }
+  // buildSrc resolves its own plugins (kotlin-dsl) through the plugin portal, which sends the
+  // Kotlin artifacts on to Maven Central: the copy goes first there too. The template has no
+  // settings file in buildSrc; one this script did not write is left alone.
+  const buildSrcSettings = join(androidDir, 'buildSrc', 'settings.gradle.kts');
+  if (!existsSync(buildSrcSettings) || readFileSync(buildSrcSettings, 'utf8').includes(GRADLE_TAG)) {
+    writeFileSync(buildSrcSettings, [
+      `pluginManagement { ${GRADLE_TAG}`,
+      `    repositories { ${GRADLE_TAG}`,
+      `        maven("${MAVEN_CENTRAL_MIRROR}") ${GRADLE_TAG}`,
+      `        gradlePluginPortal() ${GRADLE_TAG}`,
+      `    } ${GRADLE_TAG}`,
+      `} ${GRADLE_TAG}`,
+      '',
+    ].join('\n'));
+  } else {
+    throw new Error(`${buildSrcSettings}: exists without this script's tag; ${REGENERATE}`);
+  }
 }
 console.log(`[patch-gen] gradle: dependencies (verifier ${verifier.version}), signing, lint baseline, beta build, release symbols stripped, optional features check${TV_BUILD ? ', TV screens' : ''}`);
