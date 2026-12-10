@@ -6,6 +6,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +52,9 @@ fun TvGlidingLabel(
   lineHeight: TextUnit = TextUnit.Unspecified,
   fontWeight: FontWeight? = null,
   fontFamily: FontFamily? = null,
+  // As wide as the text (up to the room there is), not the whole line: for a name inside a
+  // button whose frame should hug it.
+  fit: Boolean = false,
 ) {
   val context = LocalContext.current
   val still = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
@@ -75,8 +79,10 @@ fun TvGlidingLabel(
     }
   }
   val fade = GLIDE_FADE_DP * density
+  val natural = with(LocalDensity.current) { width.toDp() }
   Box(
     modifier
+      .then(if (fit && width > 0) Modifier.widthIn(max = natural) else Modifier)
       .fillMaxWidth()
       .clipToBounds()
       .onSizeChanged { room = it.width }

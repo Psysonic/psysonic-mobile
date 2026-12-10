@@ -154,6 +154,7 @@ describe('settings calls', () => {
   it('lyrics: each source on or off, the order kept', async () => {
     useAuthStore.getState().setLyricsSources(off.map(source => ({ ...source })));
     expect((await ask('settings', {})).value.lyricsSources).toEqual(off);
+    expect((await ask('settings', {})).value.credits.maintainers).toEqual(['Psychotoxical', 'cucadmuh']);
 
     await ask('setLyricsSource', { id: 'server', enabled: true });
     const answer = await ask('setLyricsSource', { id: 'netease', enabled: true });

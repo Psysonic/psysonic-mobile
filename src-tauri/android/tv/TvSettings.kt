@@ -1,11 +1,6 @@
 package dev.psysonic.player
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -30,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -106,7 +103,8 @@ private sealed class TvSheet {
   /** Levelling: the choice stays open, loudness adds its target below. */
   object Levelling : TvSheet()
   /** The player's "Mehr": the sound settings with their values, each opening its choice. */
-  class More(val rows: List<TvChoice>, val onOpen: (String) -> Unit) : TvSheet()
+  /** The player's "Mehr": [goTo] (to the artist, to the album) above the sound [rows]. */
+  class More(val rows: List<TvChoice>, val goTo: List<TvGoTo> = emptyList(), val onOpen: (String) -> Unit) : TvSheet()
   class Confirm(val title: String, val text: String, val action: String, val danger: Boolean = false, val onConfirm: () -> Unit) : TvSheet()
   /** What the hub is and where to get it (draft C). */
   object HubInfo : TvSheet()
@@ -210,10 +208,6 @@ private val replayGainChoices get() = listOf(
 /** "−12 LUFS", with a real minus sign as the phone shows it. */
 private fun lufsLabel(target: Int) = "${if (target < 0) "\u2212" else ""}${kotlin.math.abs(target)} LUFS"
 
-/** A settings group's subtitle: its set values, joined; null while none is known yet. */
-fun tvGroupSubtitle(vararg parts: String?): String? =
-  parts.filterNotNull().filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { null }
-
 /** The enabled lyrics sources in order, "off" when none; null while not loaded. */
 private fun lyricsValueOf(sources: List<TvLyricsSource>?): String? {
   val on = sources?.filter { it.enabled }?.map { lyricsSourceName(it.id) } ?: return null
@@ -267,9 +261,16 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   var group by remember { mutableStateOf(TvSettingsGroup.Server) }
-  var sheet by remember { mutableStateOf<TvSheet?>(null) }
+  // The right column (draft B): the focused setting's choice, built on every read so it
+  // follows the values; a question asked from it stands there until the focus is back on
+  // the setting. Nothing slides in: the choice is on the page before the focus goes in.
+  var detail by remember { mutableStateOf<(() -> TvSheet?)?>(null) }
+  var inDetail by remember { mutableStateOf(false) }
+  val detailEntry = remember { FocusRequester() }
   var lyricsSources by remember { mutableStateOf<List<TvLyricsSource>?>(null) }
   var playback by remember { mutableStateOf<TvPlaybackSettings?>(null) }
+  var credits by remember { mutableStateOf<TvCredits?>(null) }
+  val rowsScroll = rememberScrollState()
   val rowsFocus = remember { FocusRequester() }
   val groupsEntry = remember { FocusRequester() }
   var returnTo by remember { mutableStateOf<FocusRequester?>(null) }
@@ -282,10 +283,9 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
   var now by remember { mutableStateOf(System.currentTimeMillis()) }
   var syncKick by remember { mutableStateOf(0) }
   var hub by remember { mutableStateOf<TvHubInfo?>(null) }
-  // Also the Personalization group's subtitle, so loaded with the page.
+  // Loaded with the page: the language row shows it.
   var languages by remember { mutableStateOf<JSONObject?>(null) }
   LaunchedEffect(Unit) { languages = runCatching { web.call("languages") as? JSONObject }.getOrNull() }
-  val backdropNow by TvLook.backdrop.collectAsState()
   var hubConnectOpen by remember { mutableStateOf(false) }
   var hubKick by remember { mutableStateOf(0) }
   val hubEntry = remember { FocusRequester() }
@@ -320,6 +320,7 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
     if (answer == null) return
     lyricsSourcesOf(answer)?.let { lyricsSources = it }
     playbackSettingsOf(answer)?.let { playback = it }
+    tvCreditsOf(answer)?.let { credits = it }
     TvPlayer.applySettings(answer)
   }
 
@@ -338,11 +339,39 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
     entry.focus(groupsEntry)
   }
 
+  /** Back to the setting the choice belongs to; its focus shows its own choice again. */
   fun closeSheet() {
-    sheet = null
     returnTo?.let { r -> scope.launch { focusWhenReady(r) } }
   }
-  BackHandler(enabled = sheet != null) { closeSheet() }
+  BackHandler(enabled = inDetail) { closeSheet() }
+
+  /** Into the right column, on the chosen option. */
+  fun enter() {
+    scope.launch { focusWhenReady(detailEntry) }
+  }
+
+  /** A question or a next choice, asked from the right column: it replaces what stands there. */
+  fun ask(next: TvSheet) {
+    detail = { next }
+    enter()
+  }
+
+  /** A setting with a choice: focused, the choice stands on the right (OK goes into it). */
+  fun Modifier.showing(focus: FocusRequester, build: () -> TvSheet?): Modifier =
+    // While the focus is in the choice, a quiet frame keeps the setting it belongs to in view.
+    then(if (inDetail && returnTo == focus) Modifier.border(2.dp, TvColors.Mauve.copy(alpha = TvRules.DETAIL_OWNER_FRAME_ALPHA), RoundedCornerShape(12.dp)) else Modifier)
+    .focusRequester(focus).onFocusChanged {
+      if (it.isFocused) {
+        returnTo = focus
+        detail = build
+      }
+    }
+
+  /** A setting without a choice: the right column stays empty while it has the focus. */
+  fun Modifier.plain(): Modifier = onFocusChanged { if (it.isFocused) detail = null }
+
+  // Another group: nothing of the last one stays on the right.
+  LaunchedEffect(group) { detail = null }
 
   val version = remember {
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
@@ -356,37 +385,28 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
         fontWeight = FontWeight.SemiBold,
         fontFamily = TvFonts.Display,
         color = TvColors.Text,
-        modifier = Modifier.padding(bottom = 20.dp).semantics { heading() },
+        modifier = Modifier.padding(bottom = 14.dp).semantics { heading() },
       )
-      Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        // Groups: the focus picks the group, Right goes into its rows.
-        Column(
-          Modifier.width(textWidth(220.dp, 150.dp)).focusRestorer(groupsEntry).focusGroup(),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          for (g in TvSettingsGroup.entries) {
-            // Each group says what is set in it, nothing while still loading.
-            val subtitle = when (g) {
-              TvSettingsGroup.Server -> tvGroupSubtitle(servers?.firstOrNull { it.active }?.label)
-              TvSettingsGroup.Hub -> tvGroupSubtitle(hub?.let { if (it.signedIn) TvText.hubOn else TvText.hubOff })
-              TvSettingsGroup.Playback -> tvGroupSubtitle(playback?.let(::transitionValue), playback?.let { TvText.eqRow + " " + eqValue(it) })
-              TvSettingsGroup.Lyrics -> tvGroupSubtitle(lyricsValueOf(lyricsSources))
-              TvSettingsGroup.Personal -> tvGroupSubtitle(languageLabelOf(languages), backdropLabelOf(backdropNow))
-              TvSettingsGroup.About -> tvGroupSubtitle(version.takeIf { it.isNotEmpty() }?.let { TvText.versionRow + " " + it })
+      // The groups as tabs, like the album sorts: the focus picks the group, Down goes into its
+      // settings. Coming up from them lands on the chosen tab, not the nearest one.
+      Row(
+        Modifier.padding(bottom = 20.dp).focusRestorer(groupsEntry).focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        for (g in TvSettingsGroup.entries) {
+          Box((if (g == group) Modifier.focusRequester(groupsEntry) else Modifier).focusProperties { down = rowsFocus }) {
+            TvChip(g.label, selected = g == group, selectOnFocus = true, onSelect = { group = g }) {
+              group = g
+              scope.launch { focusWhenReady(rowsFocus) }
             }
-            TvGroupItem(
-              label = g.label,
-              subtitle = subtitle,
-              selected = g == group,
-              modifier = (if (g == group) Modifier.focusRequester(groupsEntry) else Modifier)
-                .onFocusChanged { if (it.isFocused) group = g }
-                .focusProperties { right = rowsFocus },
-              onClick = { rowsFocus.requestFocus() },
-            )
           }
         }
+      }
+      if (group == TvSettingsGroup.About) {
+        TvAboutGroup(version, credits, rowsFocus)
+      } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(
-          Modifier.weight(1f).verticalScroll(rememberScrollState()).focusRequester(rowsFocus).focusGroup(),
+          Modifier.width(textWidth(430.dp, 200.dp)).fillMaxHeight().verticalScroll(rowsScroll).focusRequester(rowsFocus).focusGroup(),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           when (group) {
@@ -410,8 +430,8 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                   item.tracks?.takeIf { it > 0 }?.let { add(TvText.serverRemoveIndex(it)) }
                   add(TvText.serverRemoveKeeps)
                 }
-                sheet = TvSheet.Confirm(TvText.serverRemoveQuestion(item.label), lines.joinToString("\n"), TvText.serverRemoveAction, danger = true) {
-                  sheet = null
+                ask(TvSheet.Confirm(TvText.serverRemoveQuestion(item.label), lines.joinToString("\n"), TvText.serverRemoveAction, danger = true) {
+                  detail = null
                   // The list drops it at once; the focus goes to the first server that stays.
                   servers = servers?.filter { it.id != item.id }
                   returnTo = serversEntry
@@ -424,17 +444,17 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                     syncKick++
                     focusWhenReady(serversEntry)
                   }
-                }
+                })
               }
-              fun openServer(item: TvServerItem, focus: FocusRequester) {
-                returnTo = focus
+              /** What can be done with a server: its choice on the right. */
+              fun serverActions(item: TvServerItem): TvSheet {
                 val choices = buildList {
                   if (!item.active) add(TvChoice("switch", TvText.serverSwitch, ""))
                   add(TvChoice("sync", TvText.syncRow, syncValue(syncStates?.firstOrNull { it.serverId == item.id }, now).takeIf { syncStates?.any { it.serverId == item.id } == true } ?: ""))
                   add(TvChoice("edit", TvText.serverEdit, TvText.serverEditNote))
                   add(TvChoice("remove", TvText.serverRemove, "", danger = true))
                 }
-                sheet = TvSheet.Choice(item.label, choices, current = "") { pick ->
+                return TvSheet.Choice(item.label, choices, current = "") { pick ->
                   when (pick) {
                     "switch" -> {
                       closeSheet()
@@ -444,16 +464,16 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                         syncKick++
                       }
                     }
-                    "sync" -> sheet = TvSheet.Choice(
+                    "sync" -> ask(TvSheet.Choice(
                       TvText.syncRow,
                       listOf(
                         TvChoice("delta", TvText.syncDelta, TvText.syncDeltaNote),
                         TvChoice("full", TvText.syncFull, TvText.syncFullNote),
                       ),
                       current = "",
-                    ) { kind -> startSync(item, kind) }
+                    ) { kind -> startSync(item, kind) })
                     "edit" -> {
-                      sheet = null
+                      detail = null
                       editing = item
                     }
                     "remove" -> askRemove(item)
@@ -462,7 +482,6 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
               }
               @Composable
               fun ServerRow(item: TvServerItem, focus: FocusRequester) {
-                val sync = syncStates?.firstOrNull { it.serverId == item.id }
                 val note = listOfNotNull(
                   item.host.takeIf { it != item.label },
                   item.username.ifBlank { null },
@@ -470,10 +489,9 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                 ).joinToString(" · ")
                 TvSettingRow(
                   item.label, note,
-                  value = sync?.let { syncValue(it, now) },
-                  arrow = true, onLeft = groupsEntry,
-                  modifier = Modifier.focusRequester(focus),
-                ) { openServer(item, focus) }
+                  arrow = true, onLeft = FocusRequester.Default,
+                  modifier = Modifier.showing(focus) { serverActions(item) },
+                ) { enter() }
               }
 
               list.firstOrNull { it.active }?.let { active ->
@@ -488,39 +506,37 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                 }
               }
               val addFocus = remember { FocusRequester() }
-              TvSettingRow(TvText.addServer, "", arrow = true, onLeft = groupsEntry, modifier = Modifier.focusRequester(addFocus)) {
+              TvSettingRow(TvText.addServer, "", arrow = true, onLeft = FocusRequester.Default, modifier = Modifier.focusRequester(addFocus).plain()) {
                 returnTo = addFocus
                 adding = true
               }
               val logoutFocus = remember { FocusRequester() }
-              TvSettingRow(TvText.logoutRow, "", arrow = true, onLeft = groupsEntry, modifier = Modifier.focusRequester(logoutFocus)) {
-                returnTo = logoutFocus
-                sheet = TvSheet.Confirm(TvText.logoutRow, TvText.logoutQuestion, TvText.logoutRow) {
-                  sheet = null
+              val logoutQuestion = TvSheet.Confirm(TvText.logoutRow, TvText.logoutQuestion, TvText.logoutRow) {
+                  detail = null
                   scope.launch {
                     // Music off before the sign-in goes: nothing plays or syncs behind the login.
                     TvPlayer.stop()
                     tvAttempt { TvRadio.stop(web) }
                     tvAttempt { web.call("logout") }
                   }
-                }
               }
+              TvSettingRow(
+                TvText.logoutRow, "", arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(logoutFocus) { logoutQuestion },
+              ) { enter() }
             }
             TvSettingsGroup.Hub -> {
               val h = hub
               // Not everyone knows what a hub is: first what it is and where to get it.
               val infoFocus = remember { FocusRequester() }
               TvSettingRow(
-                TvText.hubInfoRow, TvText.hubInfoRowNote, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(infoFocus),
-              ) {
-                returnTo = infoFocus
-                sheet = TvSheet.HubInfo
-              }
+                TvText.hubInfoRow, "", arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(infoFocus) { TvSheet.HubInfo },
+              ) { enter() }
               if (h == null || !h.signedIn) {
                 TvSettingRow(
-                  TvText.hubConnect, TvText.hubConnectNote, arrow = true, onLeft = groupsEntry,
-                  modifier = Modifier.focusRequester(hubEntry),
+                  TvText.hubConnect, TvText.hubConnectNote, arrow = true, onLeft = FocusRequester.Default,
+                  modifier = Modifier.focusRequester(hubEntry).plain(),
                 ) {
                   returnTo = hubEntry
                   hubConnectOpen = true
@@ -531,23 +547,21 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                   "off", "" -> TvText.hubSignedIn
                   else -> TvText.hubOffline
                 }
-                TvSettingRow(TvText.hubRow, status, value = h.host, onLeft = groupsEntry)
+                TvSettingRow(TvText.hubRow, status, value = h.host, onLeft = FocusRequester.Default, modifier = Modifier.plain())
               }
               // Before sign-in the name the TV will give itself, not the web side's default.
-              if (h != null) TvSettingRow(TvText.hubDeviceName, "", value = if (h.signedIn) h.deviceName else tvHubDeviceName(context), onLeft = groupsEntry)
+              if (h != null) TvSettingRow(TvText.hubDeviceName, "", value = if (h.signedIn) h.deviceName else tvHubDeviceName(context), onLeft = FocusRequester.Default, modifier = Modifier.plain())
               if (h != null && h.signedIn) {
                 val outFocus = remember { FocusRequester() }
-                TvSettingRow(TvText.hubSignOut, "", arrow = true, onLeft = groupsEntry, modifier = Modifier.focusRequester(outFocus)) {
-                  returnTo = outFocus
-                  sheet = TvSheet.Confirm(TvText.hubSignOut, TvText.hubSignOutQuestion, TvText.hubSignOut) {
-                    closeSheet()
-                    scope.launch {
-                      runCatching { web.call("hubSignOut") }
-                      hubKick++
-                      focusWhenReady(groupsEntry)
-                    }
+                val outQuestion = TvSheet.Confirm(TvText.hubSignOut, TvText.hubSignOutQuestion, TvText.hubSignOut) {
+                  detail = null
+                  scope.launch {
+                    runCatching { web.call("hubSignOut") }
+                    hubKick++
+                    focusWhenReady(infoFocus)
                   }
                 }
+                TvSettingRow(TvText.hubSignOut, "", arrow = true, onLeft = FocusRequester.Default, modifier = Modifier.showing(outFocus) { outQuestion }) { enter() }
               }
             }
             TvSettingsGroup.Playback -> {
@@ -557,38 +571,28 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
               val eqFocus = remember { FocusRequester() }
               TvSettingRow(
                 TvText.transitionRow, "",
-                value = p?.let(::transitionValue) ?: TvText.loading, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(transitionFocus),
-              ) {
-                if (p == null) return@TvSettingRow
-                returnTo = transitionFocus
-                sheet = TvSheet.Transition
-              }
+                value = p?.let(::transitionValue) ?: TvText.loading, arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(transitionFocus) { if (playback == null) null else TvSheet.Transition },
+              ) { enter() }
               TvSettingRow(
                 TvText.levellingRow, TvText.levellingRowNote,
-                value = p?.let(::levellingValue) ?: TvText.loading, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(levellingFocus),
-              ) {
-                if (p == null) return@TvSettingRow
-                returnTo = levellingFocus
-                sheet = TvSheet.Levelling
-              }
+                value = p?.let(::levellingValue) ?: TvText.loading, arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(levellingFocus) { if (playback == null) null else TvSheet.Levelling },
+              ) { enter() }
               TvSettingRow(
                 TvText.eqRow, "",
-                value = p?.let(::eqValue) ?: TvText.loading, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(eqFocus),
-              ) {
-                if (p == null) return@TvSettingRow
-                returnTo = eqFocus
-                val choices = listOf(TvChoice("", TvText.eqOff, "")) +
-                  p.eqPresets.map { TvChoice(it, it, "") }
-                val current = if (p.eqEnabled) p.eqPreset.orEmpty() else ""
-                sheet = TvSheet.Choice(TvText.eqRow, choices, current) { id ->
-                  if (id.isEmpty()) change("setEq", JSONObject().put("enabled", false)) { it.copy(eqEnabled = false) }
-                  else change("setEq", JSONObject().put("preset", id).put("enabled", true)) { it.copy(eqEnabled = true, eqPreset = id) }
-                  closeSheet()
-                }
-              }
+                value = p?.let(::eqValue) ?: TvText.loading, arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(eqFocus) {
+                  playback?.let { now ->
+                    val choices = listOf(TvChoice("", TvText.eqOff, "")) + now.eqPresets.map { TvChoice(it, it, "") }
+                    TvSheet.Choice(TvText.eqRow, choices, if (now.eqEnabled) now.eqPreset.orEmpty() else "") { id ->
+                      if (id.isEmpty()) change("setEq", JSONObject().put("enabled", false)) { it.copy(eqEnabled = false) }
+                      else change("setEq", JSONObject().put("preset", id).put("enabled", true)) { it.copy(eqEnabled = true, eqPreset = id) }
+                      closeSheet()
+                    }
+                  }
+                },
+              ) { enter() }
               // Hot cache: OK switches it, the limit steps with Left and Right.
               val hotOn by TvHotCache.enabled.collectAsState()
               val hotLimit by TvHotCache.limitMb.collectAsState()
@@ -597,12 +601,14 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                 TvText.hotCacheRow,
                 if (hotOn) TvText.hotCacheNote(sizeLabel(hotUsed / (1024 * 1024))) else TvText.hotCacheNoteOff,
                 value = if (hotOn) TvText.hotCacheOn else TvText.hotCacheOff,
-                onLeft = groupsEntry,
+                onLeft = FocusRequester.Default,
+                modifier = Modifier.plain(),
               ) { TvHotCache.setEnabled(!hotOn) }
               if (hotOn) {
                 val at = TvHotCache.LIMITS.indexOf(hotLimit).coerceAtLeast(0)
                 TvSettingStepper(
                   TvText.hotCacheLimit, TvText.hotCacheLimitNote, sizeLabel(hotLimit.toLong()),
+                  modifier = Modifier.plain(),
                   onLower = { TvHotCache.LIMITS.getOrNull(at - 1)?.let(TvHotCache::setLimit) },
                   onRaise = { TvHotCache.LIMITS.getOrNull(at + 1)?.let(TvHotCache::setLimit) },
                 )
@@ -611,123 +617,127 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
             TvSettingsGroup.Lyrics -> {
               val lyricsFocus = remember { FocusRequester() }
               val value = lyricsValueOf(lyricsSources) ?: TvText.loading
-              TvSettingRow(TvText.lyricsRow, "", value = value, arrow = true, onLeft = groupsEntry, modifier = Modifier.focusRequester(lyricsFocus)) {
-                returnTo = lyricsFocus
-                sheet = TvSheet.Toggles(TvText.lyricsSourcesTitle, TvText.lyricsSourcesNote)
-              }
+              TvSettingRow(
+                TvText.lyricsRow, "", value = value, arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(lyricsFocus) { TvSheet.Toggles(TvText.lyricsSourcesTitle, TvText.lyricsSourcesNote) },
+              ) { enter() }
             }
             TvSettingsGroup.Personal -> {
               val backdrop by TvLook.backdrop.collectAsState()
               val backdropFocus = remember { FocusRequester() }
-              val backdropLabel = backdropLabelOf(backdrop)
               TvSettingRow(
-                TvText.backdropRow, TvText.backdropRowNote, value = backdropLabel, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(backdropFocus),
-              ) {
-                returnTo = backdropFocus
-                sheet = TvSheet.Choice(
-                  TvText.backdropRow,
-                  listOf(
-                    TvChoice(TvLook.Backdrop.Cover.id, TvText.backdropCover, TvText.backdropCoverNote),
-                    TvChoice(TvLook.Backdrop.Artist.id, TvText.backdropArtist, TvText.backdropArtistNote),
-                    TvChoice(TvLook.Backdrop.Off.id, TvText.backdropOff, TvText.backdropOffNote),
-                  ),
-                  current = backdrop.id,
-                ) { id ->
-                  TvLook.Backdrop.entries.firstOrNull { it.id == id }?.let(TvLook::setBackdrop)
-                  closeSheet()
-                }
-              }
+                TvText.backdropRow, "", value = backdropLabelOf(backdrop), arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(backdropFocus) {
+                  TvSheet.Choice(
+                    TvText.backdropRow,
+                    listOf(
+                      TvChoice(TvLook.Backdrop.Cover.id, TvText.backdropCover, TvText.backdropCoverNote),
+                      TvChoice(TvLook.Backdrop.Artist.id, TvText.backdropArtist, TvText.backdropArtistNote),
+                      TvChoice(TvLook.Backdrop.Off.id, TvText.backdropOff, TvText.backdropOffNote),
+                    ),
+                    current = TvLook.backdrop.value.id,
+                  ) { id ->
+                    TvLook.Backdrop.entries.firstOrNull { it.id == id }?.let(TvLook::setBackdrop)
+                    closeSheet()
+                  }
+                },
+              ) { enter() }
               // The TV's own language: one of the app's languages, or the device's.
               val languageFocus = remember { FocusRequester() }
-              val list = languages?.optJSONArray("languages")
-              val current = languages?.optString("current").orEmpty()
-              val names = buildList {
-                if (list != null) for (i in 0 until list.length()) list.optJSONObject(i)?.let { add(it.optString("code") to it.optString("name")) }
-              }
-              val languageLabel = languageLabelOf(languages) ?: TvText.loading
               TvSettingRow(
-                TvText.languageRow, "", value = languageLabel, arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(languageFocus),
-              ) {
-                if (languages == null) return@TvSettingRow
-                returnTo = languageFocus
-                sheet = TvSheet.Choice(
-                  TvText.languageRow,
-                  listOf(TvChoice("", TvText.languageSystem, "")) + names.map { (code, name) -> TvChoice(code, name, "", labelLanguage = code) },
-                  current = current,
-                ) { code ->
-                  closeSheet()
-                  scope.launch {
-                    languages = runCatching { web.call("setLanguage", JSONObject().put("code", code)) as? JSONObject }.getOrNull() ?: languages
+                TvText.languageRow, "", value = languageLabelOf(languages) ?: TvText.loading, arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(languageFocus) {
+                  languages?.let { now ->
+                    val list = now.optJSONArray("languages")
+                    val names = buildList {
+                      if (list != null) for (i in 0 until list.length()) list.optJSONObject(i)?.let { add(it.optString("code") to it.optString("name")) }
+                    }
+                    TvSheet.Choice(
+                      TvText.languageRow,
+                      listOf(TvChoice("", TvText.languageSystem, "")) + names.map { (code, name) -> TvChoice(code, name, "", labelLanguage = code) },
+                      current = now.optString("current"),
+                    ) { code ->
+                      closeSheet()
+                      scope.launch {
+                        languages = runCatching { web.call("setLanguage", JSONObject().put("code", code)) as? JSONObject }.getOrNull() ?: languages
+                      }
+                    }
                   }
-                }
-              }
+                },
+              ) { enter() }
               // The rail's entries: hide and reorder them.
               val railLayout by TvLook.rail.collectAsState()
               val railRowFocus = remember { FocusRequester() }
               TvSettingRow(
                 TvText.railRow, TvText.railRowNote,
                 value = TvText.railShown(railLayout.order.count { it !in railLayout.hidden }, railLayout.order.size),
-                arrow = true, onLeft = groupsEntry,
-                modifier = Modifier.focusRequester(railRowFocus),
-              ) {
-                returnTo = railRowFocus
-                sheet = TvSheet.Rail
-              }
+                arrow = true, onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(railRowFocus) { TvSheet.Rail },
+              ) { enter() }
               // Back twice to quit, with a hint after the first; off: one Back quits.
               val doubleBack by TvLook.doubleBackExit.collectAsState()
               TvSettingRow(
-                TvText.doubleBackRow, TvText.doubleBackRowNote, onLeft = groupsEntry, switchOn = doubleBack,
+                TvText.doubleBackRow, TvText.doubleBackRowNote, onLeft = FocusRequester.Default, switchOn = doubleBack,
+                modifier = Modifier.plain(),
               ) { TvLook.setDoubleBackExit(!doubleBack) }
             }
-            TvSettingsGroup.About -> {
-              TvMotto(Modifier.padding(start = 20.dp, bottom = 2.dp))
-              TvSettingRow(TvText.versionRow, "", value = version, onLeft = groupsEntry)
-            }
+            TvSettingsGroup.About -> {}
           }
         }
-      }
-    }
-
-    // The sheet from the right, over a dimmed page.
-    val open = sheet
-    if (open != null) Box(Modifier.fillMaxSize().background(TvColors.PanelScrim))
-    AnimatedVisibility(
-      visible = open != null,
-      modifier = Modifier.align(Alignment.CenterEnd),
-      enter = slideInHorizontally { it } + fadeIn(),
-      exit = slideOutHorizontally { it } + fadeOut(),
-    ) {
-      // Keep showing the last sheet while it slides out.
-      var shown by remember { mutableStateOf<TvSheet?>(null) }
-      if (open != null) shown = open
-      shown?.let { panel ->
-        TvSheetPanel(
-          panel,
-          lyricsSources = lyricsSources.orEmpty(),
-          playback = playback,
-          onTransition = { mode, secs ->
-            change("setTransition", JSONObject().put("mode", mode).put("secs", secs)) {
-              it.copy(transition = mode, crossfadeSecs = secs)
+        // The focused setting's choice: on the page before the focus goes in, dimmed until it
+        // does. Right (or OK) goes in on the chosen option, Left or Back returns to the setting.
+        val shown = detail?.invoke()
+        Column(
+          Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .graphicsLayer { alpha = if (inDetail) 1f else TvRules.DETAIL_PREVIEW_ALPHA }
+            .onFocusChanged { inDetail = it.hasFocus }
+            .focusProperties {
+              onEnter = { if (!runCatching { detailEntry.requestFocus() }.getOrDefault(false)) cancelFocusChange() }
+              onExit = {
+                when (TvRules.detailExit(requestedFocusDirection)) {
+                  TvDetailExit.Back -> {
+                    cancelFocusChange()
+                    closeSheet()
+                  }
+                  TvDetailExit.Stay -> cancelFocusChange()
+                  TvDetailExit.Let -> {}
+                }
+              }
             }
-          },
-          onLevelling = { mode, target ->
-            change("setLevelling", JSONObject().put("mode", mode).put("targetLufs", target)) {
-              it.copy(levelling = mode, loudnessTargetLufs = target)
-            }
-          },
-          onToggleLyrics = { id, enabled ->
-            lyricsSources = lyricsSources?.map { if (it.id == id) it.copy(enabled = enabled) else it }
-            scope.launch {
-              val answer = runCatching {
-                web.call("setLyricsSource", JSONObject().put("id", id).put("enabled", enabled)) as? JSONObject
-              }.getOrNull()
-              lyricsSourcesOf(answer)?.let { lyricsSources = it }
-            }
-          },
-          onCancel = ::closeSheet,
-        )
+            .focusGroup(),
+        ) {
+          if (shown != null) key(shown::class, (shown as? TvSheet.Choice)?.title) {
+            TvSheetPanel(
+              shown,
+              lyricsSources = lyricsSources.orEmpty(),
+              playback = playback,
+              onTransition = { mode, secs ->
+                change("setTransition", JSONObject().put("mode", mode).put("secs", secs)) {
+                  it.copy(transition = mode, crossfadeSecs = secs)
+                }
+              },
+              onLevelling = { mode, target ->
+                change("setLevelling", JSONObject().put("mode", mode).put("targetLufs", target)) {
+                  it.copy(levelling = mode, loudnessTargetLufs = target)
+                }
+              },
+              onToggleLyrics = { id, enabled ->
+                lyricsSources = lyricsSources?.map { if (it.id == id) it.copy(enabled = enabled) else it }
+                scope.launch {
+                  val answer = runCatching {
+                    web.call("setLyricsSource", JSONObject().put("id", id).put("enabled", enabled)) as? JSONObject
+                  }.getOrNull()
+                  lyricsSourcesOf(answer)?.let { lyricsSources = it }
+                }
+              },
+              onCancel = ::closeSheet,
+              first = detailEntry,
+              inline = true,
+            )
+          }
+        }
       }
     }
 
@@ -762,12 +772,12 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
 }
 
 /**
- * The player's "Mehr" (draft B): transitions, equalizer and levelling over the
- * player, the same choices as on the settings page. Back goes from a choice to the list,
- * from the list to the player ([onClose]).
+ * The player's "Mehr" (draft B): the ways to the song's artist and album ([goTo]), then
+ * transitions, equalizer and levelling, the same choices as on the settings page. Back goes
+ * from a choice to the list, from the list to the player ([onClose]).
  */
 @Composable
-fun TvSoundSheet(web: TvWeb, onClose: () -> Unit) {
+fun TvSoundSheet(web: TvWeb, goTo: List<TvGoTo> = emptyList(), onClose: () -> Unit) {
   val scope = rememberCoroutineScope()
   var playback by remember { mutableStateOf<TvPlaybackSettings?>(null) }
 
@@ -789,7 +799,7 @@ fun TvSoundSheet(web: TvWeb, onClose: () -> Unit) {
 
   val p = playback
   // Kept while nothing changes, so the focus does not jump back to the first row.
-  val sheet: TvSheet? = remember(open, p) { when {
+  val sheet: TvSheet? = remember(open, p, goTo.map { it.label + it.note }) { when {
     p == null -> null
     open == "transition" -> TvSheet.Transition
     open == "levelling" -> TvSheet.Levelling
@@ -807,6 +817,7 @@ fun TvSoundSheet(web: TvWeb, onClose: () -> Unit) {
         TvChoice("eq", TvText.eqRow, eqValue(p)),
         TvChoice("levelling", TvText.levellingRow, levellingValue(p)),
       ),
+      goTo,
     ) { open = it }
   } }
 
@@ -836,46 +847,9 @@ fun TvSoundSheet(web: TvWeb, onClose: () -> Unit) {
   }
 }
 
-@Composable
-private fun TvGroupItem(label: String, selected: Boolean, modifier: Modifier, subtitle: String? = null, onClick: () -> Unit) {
-  val shape = RoundedCornerShape(10.dp)
-  Surface(
-    onClick = onClick,
-    modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).speaks(label, subtitle) { this.selected = selected },
-    shape = ClickableShape(10),
-    colors = TvFocus.colors(container = if (selected) TvColors.Surface0 else androidx.compose.ui.graphics.Color.Transparent),
-    border = TvFocus.border(shape),
-    scale = TvFocus.scale(),
-  ) {
-    Row(Modifier.fillMaxWidth().silent().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        TvLabel(
-          label,
-          fontSize = 16.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-          color = if (selected || LocalContentColor.current == TvColors.Base) LocalContentColor.current else TvColors.Text,
-        )
-        if (subtitle != null) {
-          TvLabel(
-            subtitle,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (LocalContentColor.current == TvColors.Base) TvColors.Surface1 else TvColors.Subtext,
-          )
-        }
-      }
-      // Not colour alone: the chosen group also carries an arrow toward its rows.
-      if (selected) TvLabel("›", fontSize = 20.sp, color = if (LocalContentColor.current == TvColors.Base) TvColors.MauveDeep else TvColors.Mauve)
-    }
-  }
-}
-
 /** One setting: name and a line of explanation, the value in a pill, an arrow where OK opens a choice. */
 @Composable
-private fun TvSettingRow(
+internal fun TvSettingRow(
   title: String,
   note: String,
   value: String? = null,
@@ -906,7 +880,7 @@ private fun TvSettingRow(
   ) {
     val focusedLook = LocalContentColor.current == TvColors.Base
     Row(
-      Modifier.fillMaxWidth().silent().padding(horizontal = 20.dp, vertical = 12.dp),
+      Modifier.fillMaxWidth().heightIn(min = 68.dp).silent().padding(horizontal = 20.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -922,8 +896,8 @@ private fun TvSettingRow(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier
-            // With large text the value gets at most the title's share (4.9).
-            .weight(1f, fill = false)
+            // Capped, so the name keeps the row's width; it still grows with large text (4.9).
+            .widthIn(max = textWidth(TvRules.SETTING_VALUE_MAX_DP.dp, TvRules.SETTING_VALUE_TEXT_DP.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(if (focusedLook) TvColors.Base else TvColors.Surface0)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -940,11 +914,11 @@ private fun TvSettingRow(
  * steps the value here; Up and Down leave the row as on the others.
  */
 @Composable
-private fun TvSettingStepper(title: String, note: String, value: String, onLower: () -> Unit, onRaise: () -> Unit) {
+private fun TvSettingStepper(title: String, note: String, value: String, modifier: Modifier = Modifier, onLower: () -> Unit, onRaise: () -> Unit) {
   val shape = RoundedCornerShape(12.dp)
   Surface(
     onClick = onRaise,
-    modifier = Modifier
+    modifier = modifier
       .fillMaxWidth()
       .heightIn(min = 68.dp)
       .onPreviewKeyEvent { e ->
@@ -1033,23 +1007,26 @@ private fun TvSheetPanel(
   onLevelling: (String, Int) -> Unit,
   onToggleLyrics: (String, Boolean) -> Unit,
   onCancel: () -> Unit,
+  first: FocusRequester = remember { FocusRequester() },
+  // In the settings' right column (draft B): no frame, no focus of its own until the user
+  // goes in, and no heading where the setting beside it already names the choice.
+  inline: Boolean = false,
 ) {
-  val first = remember { FocusRequester() }
-  LaunchedEffect(sheet) { focusWhenReady(first) }
+  if (!inline) LaunchedEffect(sheet) { focusWhenReady(first) }
   Column(
-    Modifier
+    (if (inline) Modifier.fillMaxWidth() else Modifier
       .width(360.dp)
       .fillMaxHeight()
-      .background(TvColors.Mantle)
+      .background(TvColors.Mantle))
       // The equalizer's presets are longer than the screen: the focus scrolls them along.
       .verticalScroll(rememberScrollState())
-      .padding(horizontal = 24.dp, vertical = 32.dp)
-      .tvModalPanel(),
+      .padding(horizontal = if (inline) 4.dp else 24.dp, vertical = if (inline) 4.dp else 32.dp)
+      .then(if (inline) Modifier else Modifier.tvModalPanel()),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     when (sheet) {
       is TvSheet.Choice -> {
-        TvLabel(sheet.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+        if (!inline) TvLabel(sheet.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
         val startAt = sheet.choices.indexOfFirst { it.id == sheet.current }.coerceAtLeast(0)
         sheet.choices.forEachIndexed { i, choice ->
           TvSheetOption(
@@ -1065,17 +1042,31 @@ private fun TvSheetPanel(
       }
       is TvSheet.More -> {
         TvLabel(TvText.more, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+        // Sections only when there is somewhere to go; the first entry takes the focus.
+        if (sheet.goTo.isNotEmpty()) {
+          TvSectionLabel(TvText.goTo)
+          sheet.goTo.forEachIndexed { i, way ->
+            TvSheetOption(
+              label = way.label,
+              note = way.note.ifEmpty { null },
+              checked = false,
+              modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+              onClick = way.open,
+            )
+          }
+          TvSectionLabel(TvText.soundSection)
+        }
         sheet.rows.forEachIndexed { i, row ->
           TvSheetOption(
             label = row.label,
             note = row.note,
             checked = false,
-            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+            modifier = if (i == 0 && sheet.goTo.isEmpty()) Modifier.focusRequester(first) else Modifier,
           ) { sheet.onOpen(row.id) }
         }
       }
       is TvSheet.Transition -> {
-        TvLabel(TvText.transitionRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+        if (!inline) TvLabel(TvText.transitionRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
         val p = playback
         if (p != null) {
           val startAt = transitionChoices.indexOfFirst { it.id == p.transition }.coerceAtLeast(0)
@@ -1100,7 +1091,7 @@ private fun TvSheetPanel(
         }
       }
       is TvSheet.Levelling -> {
-        TvLabel(TvText.levellingRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
+        if (!inline) TvLabel(TvText.levellingRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(bottom = 12.dp).semantics { heading() })
         val p = playback
         if (p != null) {
           val pick = { mode: String -> onLevelling(mode, p.loudnessTargetLufs) }
@@ -1144,7 +1135,7 @@ private fun TvSheetPanel(
         }
       }
       is TvSheet.Toggles -> {
-        TvLabel(sheet.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
+        if (!inline) TvLabel(sheet.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
         TvLabel(sheet.note, fontSize = 14.sp, color = TvColors.Subtext, modifier = Modifier.padding(bottom = 12.dp))
         var rank = 0
         lyricsSources.forEachIndexed { i, source ->
@@ -1166,14 +1157,14 @@ private fun TvSheetPanel(
         TvSheetOption(TvText.cancel, null, checked = false, modifier = Modifier.focusRequester(first), onClick = onCancel)
         TvSheetOption(sheet.action, null, checked = false, danger = sheet.danger, onClick = sheet.onConfirm)
       }
-      TvSheet.HubInfo -> TvHubInfo(first, onCancel)
+      TvSheet.HubInfo -> TvHubInfo(first, onCancel, inline)
       TvSheet.Rail -> TvRailCustomizer(first)
     }
   }
 }
 
 @Composable
-private fun TvSheetOption(
+internal fun TvSheetOption(
   label: String,
   note: String?,
   checked: Boolean,
@@ -1201,7 +1192,7 @@ private fun TvSheetOption(
     scale = TvFocus.scale(),
   ) {
     val focusedLook = LocalContentColor.current == TvColors.Base
-    Row(Modifier.fillMaxWidth().silent().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).silent().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         TvLabel(
           label,
@@ -1235,7 +1226,7 @@ private fun TvSheetToggle(label: String, note: String, on: Boolean, rank: Int?, 
   ) {
     val focusedLook = LocalContentColor.current == TvColors.Base
     Row(
-      Modifier.fillMaxWidth().silent().padding(horizontal = 16.dp, vertical = 10.dp),
+      Modifier.fillMaxWidth().heightIn(min = 60.dp).silent().padding(horizontal = 16.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1331,7 +1322,7 @@ private fun TvSectionLabel(text: String) {
  * remote lands on first, the guide as a QR code and an address, then Close. Back closes too.
  */
 @Composable
-private fun TvHubInfo(first: FocusRequester, onClose: () -> Unit) {
+private fun TvHubInfo(first: FocusRequester, onClose: () -> Unit, inline: Boolean = false) {
   var textFocused by remember { mutableStateOf(false) }
   Column(
     Modifier
@@ -1344,7 +1335,7 @@ private fun TvHubInfo(first: FocusRequester, onClose: () -> Unit) {
       .focusable(),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    TvLabel(TvText.hubInfoRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
+    if (!inline) TvLabel(TvText.hubInfoRow, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
     TvLabel(TvText.hubInfoWhat, fontSize = 15.sp, color = TvColors.Subtext)
     TvLabel(TvText.hubInfoNotServer, fontSize = 15.sp, color = TvColors.Subtext)
     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1355,6 +1346,9 @@ private fun TvHubInfo(first: FocusRequester, onClose: () -> Unit) {
       }
     }
   }
-  Spacer(Modifier.height(8.dp))
-  TvSheetOption(TvText.hubInfoClose, null, checked = false, onClick = onClose)
+  // On the page Left or Back leaves it; only the sheet needs a way out.
+  if (!inline) {
+    Spacer(Modifier.height(8.dp))
+    TvSheetOption(TvText.hubInfoClose, null, checked = false, onClick = onClose)
+  }
 }

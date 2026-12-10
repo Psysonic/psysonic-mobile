@@ -743,11 +743,14 @@ fun TvChip(
   selectOnFocus: Boolean = false,
   focusedLabel: String? = null,
   focusedIcon: String? = null,
+  // What the focus resting on it does; without it the same as OK. A tab row whose OK goes
+  // further (into the tab's content) only selects here, so the focus stays on the tab.
+  onSelect: (() -> Unit)? = null,
   onClick: () -> Unit,
 ) {
   val shape = RoundedCornerShape(16.dp)
   var focused by remember { mutableStateOf(false) }
-  val pick by rememberUpdatedState(onClick)
+  val pick by rememberUpdatedState(onSelect ?: onClick)
   // A tab or sort follows the focus (a short pause, so passing over it loads nothing).
   LaunchedEffect(focused, selected) {
     if (focused && selectOnFocus && !selected) {

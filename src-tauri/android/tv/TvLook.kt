@@ -19,6 +19,9 @@ object TvLook {
   /** Quit with Back twice (a hint after the first); off: one Back quits. On by default. */
   private val _doubleBackExit = MutableStateFlow(true)
   val doubleBackExit: StateFlow<Boolean> = _doubleBackExit
+  /** The welcome sheet (what the TV app is for) was closed once; it then opens only from Info. */
+  private val _introSeen = MutableStateFlow(true)
+  val introSeen: StateFlow<Boolean> = _introSeen
 
   fun init(context: Context) {
     if (this.context != null) return
@@ -29,6 +32,7 @@ object TvLook {
     _backdrop.value = Backdrop.entries.firstOrNull { it.id == saved } ?: Backdrop.Cover
     _rail.value = TvRailLayout.decode(prefs.getString("rail", null))
     _doubleBackExit.value = prefs.getBoolean("doubleBackExit", true)
+    _introSeen.value = prefs.getBoolean("introSeen", false)
   }
 
   fun setBackdrop(next: Backdrop) {
@@ -39,6 +43,11 @@ object TvLook {
   fun setDoubleBackExit(on: Boolean) {
     _doubleBackExit.value = on
     context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putBoolean("doubleBackExit", on)?.apply()
+  }
+
+  fun setIntroSeen() {
+    _introSeen.value = true
+    context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putBoolean("introSeen", true)?.apply()
   }
 
   fun setRail(next: TvRailLayout) {

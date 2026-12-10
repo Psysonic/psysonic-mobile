@@ -170,6 +170,15 @@ private fun TvApp(activity: ComponentActivity, web: TvWeb) {
       else -> TvHome(web, server)
     }
     TvHintPill(TvText.exitHint, visible = exitHintSince != null, modifier = Modifier.align(Alignment.BottomCenter))
+    // What the TV app is for: once after the first sign-in, later from Settings › Info.
+    val introSeen by TvLook.introSeen.collectAsState()
+    val introAsked by TvIntro.asked.collectAsState()
+    if (TvIntro.visible(loggedIn = s?.loggedIn == true && server != null, seen = introSeen, asked = introAsked)) {
+      TvIntroSheet {
+        val back = TvIntro.close()
+        if (back != null) scope.launch { focusWhenReady(back) }
+      }
+    }
     if (askQuit) {
       TvQuitSheet(
         onBackground = {
