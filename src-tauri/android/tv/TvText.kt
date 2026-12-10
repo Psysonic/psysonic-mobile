@@ -148,6 +148,8 @@ object TvText {
   val playOnReady: String get() = s("playOnReady")
   val playOnSwitching: String get() = s("playOnSwitching")
   val playOnOtherServer: String get() = s("playOnOtherServer")
+  val playOnRoomUnnamed: String get() = s("playOnRoomUnnamed")
+  val playOnElsewhere: String get() = s("playOnElsewhere")
   val playOnNone: String get() = s("playOnNone")
   val upNext: String get() = s("upNext")
   val lyrics: String get() = s("lyrics")
@@ -296,6 +298,7 @@ object TvText {
   fun libraryCount(n: Int) = plural("libraryCount", n)
   fun artistCount(n: Int) = plural("artistCount", n)
   fun playOnPlayingOn(name: String) = fill(s("playOnPlayingOn"), "name" to name)
+  fun playOnRoomNumbered(name: String, n: Int) = fill(s("playOnRoomNumbered"), "name" to name, "n" to n)
   /** A bar button on another device, for TalkBack: "Pause auf Psysonic Android". */
   fun actionOnDevice(action: String, name: String) = fill(s("actionOnDevice"), "action" to action, "name" to name)
   fun playOnCast(from: String) = fill(s("playOnCast"), "from" to from)

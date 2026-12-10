@@ -56,7 +56,29 @@ data class TvPlayOnDevice(
   val self: Boolean,
   val castFrom: String?,
   val blocked: Boolean,
+  /** Plays for another music server: listed with its state, never picked (music stays on its server). */
+  val elsewhere: Boolean = false,
+  /** With several music servers: this device opens the group of its server. */
+  val groupStart: Boolean = false,
+  /** The name the user gave that server; null leaves the heading to the TV text. */
+  val groupName: String? = null,
+  /** Set when several servers carry the same name. */
+  val groupN: Int? = null,
 )
+
+/** A server group's heading: the server's name, else the word for music server, numbered when names repeat. */
+fun tvPlayOnHeading(name: String?, n: Int?, unnamed: String, numbered: (String, Int) -> String): String {
+  val label = name?.takeIf { it.isNotBlank() } ?: unnamed
+  return if (n != null) numbered(label, n) else label
+}
+
+/** Where focus starts: the first player that can take the music, else the top of the list. */
+fun tvPlayOnStartAt(devices: List<TvPlayOnDevice>): Int =
+  devices.indexOfFirst { !it.active && !it.blocked && !it.elsewhere }.takeIf { it >= 0 } ?: 0
+
+/** Whether a pick does nothing: the playing one, another server's player, or a handoff still running. */
+fun tvPlayOnPickIgnored(d: TvPlayOnDevice, state: TvPlayOn): Boolean =
+  d.blocked || d.elsewhere || d.active || state.transferTo != null && state.failed == null
 
 /** "Wiedergeben auf": the hub's players, the playing one elsewhere, a handoff under way or failed. */
 data class TvPlayOn(
@@ -84,6 +106,10 @@ fun tvPlayOnOf(o: JSONObject?): TvPlayOn {
       self = d.optBoolean("self"),
       castFrom = d.optString("castFrom").takeIf { !d.isNull("castFrom") && it.isNotEmpty() },
       blocked = d.optBoolean("blocked"),
+      elsewhere = d.optBoolean("elsewhere"),
+      groupStart = d.optBoolean("groupStart"),
+      groupName = d.optString("groupName").takeIf { !d.isNull("groupName") && it.isNotEmpty() },
+      groupN = d.optInt("groupN", 0).takeIf { !d.isNull("groupN") && it > 0 },
     )
   }
   val transfer = o.optJSONObject("transfer")
@@ -109,6 +135,8 @@ private fun noteOf(d: TvPlayOnDevice, state: TvPlayOn): String = when {
   state.transferTo == d.id && state.failed != null -> TvText.playOnFailed(state.failed)
   state.transferTo == d.id -> TvText.playOnSwitching
   d.active -> if (d.self) TvText.playOnHere else TvText.playOnPlaying
+  // Another server's player: its state; the group heading already names the server.
+  d.elsewhere -> d.castFrom?.let(TvText::playOnCast) ?: TvText.playOnReady
   d.blocked -> listOfNotNull(d.castFrom?.let(TvText::playOnCast), TvText.playOnOtherServer).joinToString(" · ")
   d.castFrom != null -> TvText.playOnCast(d.castFrom)
   else -> TvText.playOnReady
@@ -146,15 +174,26 @@ fun TvPlayOnSheet(web: TvWeb, state: TvPlayOn, onClose: () -> Unit) {
     ) {
       TvLabel(TvText.playOn, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
       TvLabel(TvText.playOnDevices, fontSize = 14.sp, color = TvColors.Subtext, modifier = Modifier.padding(bottom = 8.dp))
-      val startAt = state.devices.indexOfFirst { !it.active && !it.blocked }.takeIf { it >= 0 } ?: 0
+      val startAt = tvPlayOnStartAt(state.devices)
       state.devices.forEachIndexed { i, d ->
+        if (d.groupStart) {
+          TvLabel(
+            tvPlayOnHeading(d.groupName, d.groupN, TvText.playOnRoomUnnamed, TvText::playOnRoomNumbered),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TvColors.Subtext,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = if (i == 0) 4.dp else 12.dp).semantics { heading() },
+          )
+        }
         TvPlayOnRow(
           device = d,
           note = noteOf(d, state),
           busy = state.transferTo == d.id && state.failed == null,
           modifier = if (i == startAt) Modifier.focusRequester(first) else Modifier,
         ) {
-          if (d.blocked || d.active || state.transferTo != null && state.failed == null) return@TvPlayOnRow
+          if (tvPlayOnPickIgnored(d, state)) return@TvPlayOnRow
           picked = d.id
           scope.launch { runCatching { web.call("hubTransfer", JSONObject().put("to", d.id)) } }
         }
@@ -193,8 +232,15 @@ private fun TvPlayOnRow(device: TvPlayOnDevice, note: String, busy: Boolean, mod
   Surface(
     onClick = onClick,
     // A device on another music server stays reachable for TalkBack, which reads why it cannot be picked.
-    modifier = modifier.fillMaxWidth().heightIn(min = 64.dp).alpha(if (device.blocked) 0.45f else 1f)
-      .speaks(name, if (device.active) TvRules.spoken(TvText.chosen, note) else note),
+    modifier = modifier.fillMaxWidth().heightIn(min = 64.dp).alpha(if (device.blocked || device.elsewhere) 0.45f else 1f)
+      .speaks(
+        name,
+        when {
+          device.elsewhere -> TvRules.spoken(note, TvText.playOnElsewhere)
+          device.active -> TvRules.spoken(TvText.chosen, note)
+          else -> note
+        },
+      ),
     shape = ClickableShape(12),
     colors = TvFocus.colors(container = TvColors.Base),
     border = TvFocus.border(shape),
@@ -213,7 +259,8 @@ private fun TvPlayOnRow(device: TvPlayOnDevice, note: String, busy: Boolean, mod
       }
       when {
         busy -> TvSpinner(if (focusedLook) TvColors.Base else TvColors.Mauve)
-        device.active -> Box(
+        // The check marks this server's player; another server's playing one only says "Spielt".
+        device.active && !device.elsewhere -> Box(
           Modifier.size(22.dp).background(if (focusedLook) TvColors.MauveDeep else TvColors.Mauve, CircleShape),
           contentAlignment = Alignment.Center,
         ) { TvIcon(TvIconPaths.Check, tint = TvColors.Base, size = 14.dp) }
