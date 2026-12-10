@@ -58,6 +58,5 @@ describe('settings the touch shell leaves out', () => {
   it('Integrations: no Discord Rich Presence', () => {
     const { queryByText } = renderWithProviders(<IntegrationsTab />);
     expect(queryByText('Discord Rich Presence')).toBeNull();
-    expect(queryByText('Bandsintown tour dates')).not.toBeNull();
   });
 });

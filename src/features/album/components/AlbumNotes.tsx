@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sanitizeHtml } from '@/lib/util/sanitizeHtml';
+import { sanitizedHtmlLinkProps } from '@/lib/dom/sanitizedHtmlLinks';
 
 interface AlbumNotesProps {
   /** The album's comment tag, already agreed across tracks. */
@@ -64,12 +65,17 @@ export default function AlbumNotes({ comment, description, expandOnTap = false }
             className={`album-notes-text${expanded ? ' is-expanded' : ''}`}
             style={{ ['--album-notes-lines' as string]: String(CLAMPED_LINES) }}
             data-selectable
-            // The toggle below stays the keyboard and screen-reader path; this only
-            // widens the touch target. Links in the description keep their own tap.
-            onClick={expandOnTap && (clamps || expanded)
-              ? e => { if (!(e.target as HTMLElement).closest('a')) setExpanded(v => !v); }
-              : undefined}
             dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}
+            {...sanitizedHtmlLinkProps}
+            // Links keep the sanitized-link handling. With `expandOnTap` a tap
+            // elsewhere on the text also opens or closes it; the toggle below
+            // stays the keyboard and screen-reader path.
+            onClick={e => {
+              sanitizedHtmlLinkProps.onClick(e);
+              if (expandOnTap && (clamps || expanded) && !(e.target as HTMLElement).closest('a')) {
+                setExpanded(v => !v);
+              }
+            }}
           />
           {(clamps || expanded) && (
             <button

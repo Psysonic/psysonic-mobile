@@ -117,7 +117,7 @@ describe('AlbumNotes', () => {
     renderWithProviders(
       <AlbumNotes
         comment={null}
-        description={`${'A long description. '.repeat(40)}<a href="#source">Source</a>`}
+        description={`${'A long description. '.repeat(40)}<a href="https://example.org/source">Source</a>`}
         expandOnTap
       />,
     );
