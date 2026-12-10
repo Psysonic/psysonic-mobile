@@ -2,8 +2,9 @@ pub(crate) mod mini;
 
 pub(crate) use mini::{
     close_mini_player, open_mini_player, pause_rendering, persist_mini_pos_throttled,
-    preload_mini_player, resize_mini_player, resume_rendering, set_mini_player_always_on_top,
-    set_mini_player_decorations, show_main_window, PAUSE_RENDERING_JS, RESUME_RENDERING_JS,
+    preload_mini_player, reset_mini_player_geometry, resize_mini_player, resume_rendering,
+    set_mini_player_always_on_top, set_mini_player_decorations, show_main_window,
+    PAUSE_RENDERING_JS, RESUME_RENDERING_JS,
 };
 // Only the desktop tray hides and restores the main window through these.
 #[cfg(desktop)]
@@ -14,4 +15,3 @@ pub(crate) use mini::{hide_main_window, restore_main_window};
 // unused import.
 #[cfg(target_os = "windows")]
 pub(crate) use mini::build_mini_player_window;
-// Bandsintown moved to psysonic-integration; lib.rs uses the full path.

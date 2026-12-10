@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getSongForServer } from '@/lib/api/subsonicLibrary';
-import { songToTrack } from '@/lib/media/songToTrack';
+import { fetchSessionTrack } from '@/features/orbit/utils/sessionTrack';
 import { useOrbitStore } from '@/features/orbit/store/orbitStore';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import {
@@ -144,9 +143,8 @@ export function useOrbitSessionControls() {
     const targetSec = Math.max(0, targetMs / 1000);
     const hostPlaying = state.isPlaying;
     try {
-      const song = await getSongForServer(serverId, trackId);
-      if (!song) return;
-      const track = songToTrack(song);
+      const track = await fetchSessionTrack(serverId, trackId);
+      if (!track) return;
       const player = usePlayerStore.getState();
       const fraction = targetSec / Math.max(1, track.duration);
       const hasOrbitTrack = () => {
