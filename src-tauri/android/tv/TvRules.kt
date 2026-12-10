@@ -370,6 +370,29 @@ object TvRules {
     direction != androidx.compose.ui.focus.FocusDirection.Up && direction != androidx.compose.ui.focus.FocusDirection.Down
 
   /**
+   * Leaving the settings' choice column (draft B): Left returns to the setting it belongs to;
+   * Up, Down and Right stay in it (Up would land on another tab, Down and Right lead nowhere).
+   * A focus moved by the app itself (back to the setting, into a page) goes through.
+   */
+  fun detailExit(direction: androidx.compose.ui.focus.FocusDirection): TvDetailExit = when (direction) {
+    androidx.compose.ui.focus.FocusDirection.Left -> TvDetailExit.Back
+    androidx.compose.ui.focus.FocusDirection.Up,
+    androidx.compose.ui.focus.FocusDirection.Down,
+    androidx.compose.ui.focus.FocusDirection.Right -> TvDetailExit.Stay
+    else -> TvDetailExit.Let
+  }
+
+  /** The choice column before the focus is in it: shown, but quieter than the settings. */
+  const val DETAIL_PREVIEW_ALPHA = 0.6f
+
+  /** The frame on the setting whose choice the focus is in: there, but no second focus. */
+  const val DETAIL_OWNER_FRAME_ALPHA = 0.5f
+
+  /** A setting's value box: at most this wide (dp), of which the text part grows with the font. */
+  const val SETTING_VALUE_MAX_DP = 170f
+  const val SETTING_VALUE_TEXT_DP = 90f
+
+  /**
    * Back on the page level: on a page first into the rail, from the rail to the start page.
    * The player opened from a page goes back there. Null: the start page with the rail open,
    * where the activity's own Back sends the app to the background.
@@ -399,6 +422,9 @@ object TvRules {
 
 /** What the outermost Back does: ask (music plays), show the hint, or quit. */
 enum class TvExit { Ask, Hint, Quit }
+
+/** What leaving the settings' choice column does: back to the setting, stay, or let it go. */
+enum class TvDetailExit { Back, Stay, Let }
 
 /**
  * When the TV reports its player to the hub link: a new song, play/pause, a jump in the song,

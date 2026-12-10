@@ -322,8 +322,11 @@ fun TvHome(web: TvWeb, server: TvServer) {
     }
   }
 
-  /** A "continue listening" point: its list again, from the song and second it stood at. */
-  fun resume(point: TvResumePoint) {
+  /**
+   * A "continue listening" point: its list again, from the song and second it stood at.
+   * [then] runs once the list plays (the start page opens the player there).
+   */
+  fun resume(point: TvResumePoint, then: () -> Unit = {}) {
     scope.launch {
       val songs = runCatching {
         if (point.kind == "album") {
@@ -337,6 +340,7 @@ fun TvHome(web: TvWeb, server: TvServer) {
       val index = if (byId >= 0) byId else point.trackIndex.coerceIn(0, songs.lastIndex)
       val at = if (byId >= 0 || songs[index].id == point.trackId) point.positionSec else 0.0
       TvPlayer.playQueue(server, songs, index, source = TvPlayer.Source(point.kind, point.id, point.name), startSecs = at)
+      then()
     }
   }
 
@@ -346,9 +350,18 @@ fun TvHome(web: TvWeb, server: TvServer) {
     Box(Modifier.fillMaxSize().padding(start = RailClosed).onFocusChanged { if (it.hasFocus) dwelled = null }) {
       CompositionLocalProvider(LocalTvFocusReturn provides pageFocus, LocalTvPageEntry provides pageEntry) {
       val detail = details.lastOrNull()
+      // From the player to the song's artist or album: the page opens over it, Back returns.
+      val openArtistFromPlayer: (String, String) -> Unit = { id, serverId ->
+        playerOverDetail = false
+        details.add(TvDetail.Artist(id, serverId))
+      }
+      val openAlbumFromPlayer: (String, String) -> Unit = { id, serverId ->
+        playerOverDetail = false
+        details.add(TvDetail.Album(id, serverId))
+      }
       if (detail != null && playerOverDetail) {
         // Opened from an album: the player on top, Back returns to the album.
-        TvNowPlaying(web, server, player)
+        TvNowPlaying(web, server, player, openArtistFromPlayer, openAlbumFromPlayer)
       } else if (detail != null) {
         key(detail) {
           when (detail) {
@@ -376,7 +389,8 @@ fun TvHome(web: TvWeb, server: TvServer) {
             source = source?.takeIf { it.worthShowing },
             sourceChipFocus = sourceChipFocus,
             onOpenSource = { sourceOpen = true },
-            onResume = ::resume,
+            // A continue card plays its list and opens the player, like the card of what plays.
+            onResume = { point -> resume(point) { page = TvPage.NowPlaying } },
             onOpenAlbum = { details.add(TvDetail.Album(it.id, it.serverId)) },
             onOpenPlayer = { page = TvPage.NowPlaying },
           )
@@ -388,7 +402,7 @@ fun TvHome(web: TvWeb, server: TvServer) {
               failed = note == TvText.luckyMixFailed,
               hasSong = player.current != null,
             )
-            if (showNote) TvCenteredNote(note!!) else TvNowPlaying(web, server, player)
+            if (showNote) TvCenteredNote(note!!) else TvNowPlaying(web, server, player, openArtistFromPlayer, openAlbumFromPlayer)
           }
           TvPage.Albums -> TvAlbumsPage(web, server, albumsMemory, onOpen = { details.add(TvDetail.Album(it.id, it.serverId)) })
           TvPage.Settings -> TvSettingsPage(web, server)

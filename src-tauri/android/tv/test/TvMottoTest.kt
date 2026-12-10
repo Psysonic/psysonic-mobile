@@ -30,10 +30,10 @@ class TvMottoTest {
   }
 
   @Test fun aboutShowsItAboveTheVersion() {
-    val settings = source("TvSettings.kt")
-    val about = settings.indexOf("TvSettingsGroup.About -> {")
-    val motto = settings.indexOf("TvMotto(", about)
-    val version = settings.indexOf("TvText.versionRow", about)
-    assertTrue(about >= 0 && motto in about..version)
+    val about = source("TvAbout.kt")
+    val group = about.indexOf("fun TvAboutGroup(")
+    val motto = about.indexOf("TvMotto(", group)
+    val version = about.indexOf("TvText.versionRow", group)
+    assertTrue(group >= 0 && motto in group..version)
   }
 }

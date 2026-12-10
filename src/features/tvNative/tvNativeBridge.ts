@@ -28,6 +28,7 @@ import i18n from '@/lib/i18n';
 import { applyTvLanguage, setTvLanguage, tvLanguageState, tvTexts } from './tvTexts';
 import { tvServerList, tvServerRemove, tvServerSwitch, tvServerUpdate } from './tvServers';
 import { tvNativeHost } from './tvNativeHost';
+import { tvCredits } from './tvCredits';
 
 /**
  * Android TV build only: the native TV screens' way into the web side, which there runs
@@ -339,12 +340,13 @@ function lyrics(args: Args) {
 /**
  * The TV's settings. Lyrics sources: the shared list, each source on or off; the loader asks
  * them in this order and takes the first that has text (server, then LRCLIB, then Netease).
- * Playback: transitions, levelling and the equalizer (`tvAudioSettings`).
+ * Playback: transitions, levelling and the equalizer (`tvAudioSettings`). Credits: for Info.
  */
 function settings() {
   return {
     lyricsSources: useAuthStore.getState().lyricsSources.map(({ id, enabled }) => ({ id, enabled })),
     ...tvAudioSettings(),
+    credits: tvCredits(),
   };
 }
 

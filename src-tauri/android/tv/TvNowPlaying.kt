@@ -77,12 +77,24 @@ private enum class TvNowView { Plain, Queue, Lyrics }
  * the queue in from the right (draft A); the lyrics button turns the screen into a stage with
  * the lyrics running across the full width and the song small at the top (draft B).
  */
+/**
+ * The full-screen player. [onOpenArtist] and [onOpenAlbum] (id, server id) open the song's
+ * artist or album page; the names under the title and the "Mehr" sheet lead there.
+ */
 @Composable
-fun TvNowPlaying(web: TvWeb, active: TvServer, player: TvPlayer.State) {
+fun TvNowPlaying(
+  web: TvWeb,
+  active: TvServer,
+  player: TvPlayer.State,
+  onOpenArtist: (String, String) -> Unit = { _, _ -> },
+  onOpenAlbum: (String, String) -> Unit = { _, _ -> },
+) {
   var view by remember { mutableStateOf(TvNowView.Plain) }
   val current = player.current
   // Everything here belongs to the song's server, not the one the lists show now.
   val server = active.forSong(current)
+  // Where the names lead: only what the song knows (a station has neither).
+  val links = TvSongLinks.of(current, server.id, onOpenArtist, onOpenAlbum)
   val scope = rememberCoroutineScope()
   val toggleFocus = remember { FocusRequester() }
   val lyricsFocus = remember { FocusRequester() }
@@ -156,7 +168,7 @@ fun TvNowPlaying(web: TvWeb, active: TvServer, player: TvPlayer.State) {
     }
     // Playing on another device while the TV is quiet: the title says where.
     val elsewhere = playOn.activeName?.takeIf { !player.playing }
-    TvNowPlayingBody(server, player, view, current, lyrics, toggleFocus, controls, rememberTvWaveform(web, server, current), elsewhere, eightButtons = playOn.connected)
+    TvNowPlayingBody(server, player, view, current, lyrics, toggleFocus, controls, rememberTvWaveform(web, server, current), elsewhere, eightButtons = playOn.connected, links = links)
     if (playOnOpen) {
       TvPlayOnSheet(web, playOn) {
         playOnOpen = false
@@ -164,7 +176,7 @@ fun TvNowPlaying(web: TvWeb, active: TvServer, player: TvPlayer.State) {
       }
     }
     if (more) {
-      TvSoundSheet(web) {
+      TvSoundSheet(web, goTo = links.goTo()) {
         more = false
         scope.launch { focusWhenReady(moreFocus) }
       }
@@ -184,6 +196,7 @@ private fun TvNowPlayingBody(
   wave: List<Float>?,
   elsewhere: String? = null,
   eightButtons: Boolean = false,
+  links: TvSongLinks = TvSongLinks.None,
 ) {
   if (view == TvNowView.Lyrics) {
     TvLyricsStage(server, player, current?.let { lyrics[it.id] }, controls)
@@ -203,7 +216,7 @@ private fun TvNowPlayingBody(
       TvTiltedCover(server, current, coverSize)
       Column(Modifier.width(infoWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (elsewhere != null) TvPlayingElsewhere(elsewhere)
-        TvSongTitle(current, big = true)
+        TvSongTitle(current, big = true, links = links)
         // The waveform (draft B) gets more air above and below than the plain line.
         TvSeekBar(player, Modifier.padding(top = if (wave != null) 18.dp else 8.dp).fillMaxWidth(), wave = wave)
         controls(Modifier.padding(top = 8.dp))
@@ -234,7 +247,7 @@ private fun TvPlayingElsewhere(name: String) {
 }
 
 @Composable
-private fun TvSongTitle(song: TvSong?, big: Boolean) {
+private fun TvSongTitle(song: TvSong?, big: Boolean, links: TvSongLinks = TvSongLinks.None) {
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     TvGlidingLabel(
       song?.title ?: TvText.nothingYet,
@@ -244,7 +257,9 @@ private fun TvSongTitle(song: TvSong?, big: Boolean) {
       fontFamily = TvFonts.Display,
       color = TvColors.Text,
     )
-    TvGlidingLabel(
+    if (song != null && links.any) {
+      TvSongLinkRow(song, links)
+    } else TvGlidingLabel(
       song?.let { "${it.artist} · ${it.album}" } ?: "",
       fontSize = 15.sp,
       color = TvColors.Subtext,
