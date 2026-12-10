@@ -51,8 +51,11 @@ describe('ArtistBioTouch', () => {
     expect(fireEvent.click(web)).toBe(false); // default prevented
     expect(open).toHaveBeenCalledWith('https://example.org/band');
 
+    // A relative link is no web link: the sanitizer leaves only its text, so nothing opens.
     vi.mocked(open).mockClear();
-    expect(fireEvent.click(within(sheet).getByText('this'))).toBe(false);
+    const local = within(sheet).getByText(/this/);
+    expect(local.closest('a')).toBeNull();
+    fireEvent.click(local);
     expect(open).not.toHaveBeenCalled();
   });
 
