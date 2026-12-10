@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { open as openUrl } from '@tauri-apps/plugin-shell';
+import { openExternalUrl as openUrl } from '@/lib/api/externalLink';
 import { ExternalLink, Monitor, Radio, RefreshCw, Wifi } from 'lucide-react';
 import { SettingsGroup, SettingsSubSection, SettingsToggle } from '@/features/settings';
 import { useHubStore } from './hubStore';
