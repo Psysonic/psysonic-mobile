@@ -12,7 +12,7 @@ vi.mock('@/lib/api/audio', async importOriginal => ({
   audioSetVolume: vi.fn(async () => {}),
   audioPause: vi.fn(async () => {}),
 }));
-vi.mock('./hubServerKeys', () => ({ currentServerKeys: () => Promise.resolve(['key']) }));
+vi.mock('./hubServerKeys', () => ({ currentServerKeys: () => Promise.resolve(['key']), currentServerName: () => undefined }));
 vi.mock('@/lib/api/subsonicPlayQueue', () => ({
   getPlayQueueForServer: vi.fn(async () => ({ songs: [] })),
   savePlayQueue: vi.fn(async () => undefined),
