@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/features/hub/hubServerKeys', () => ({ currentServerKeys: vi.fn(async () => ['k1']) }));
+vi.mock('@/features/hub/hubServerKeys', () => ({ currentServerKeys: vi.fn(async () => ['k1']), currentServerName: () => undefined }));
 vi.mock('@/features/hub/hubLibrary', () => ({
   hubArtwork: vi.fn(async () => null),
   hubBrowse: vi.fn(async () => ({ albums: [] })),

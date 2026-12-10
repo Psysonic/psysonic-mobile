@@ -2,17 +2,23 @@ import { useAuthStore } from '@/store/authStore';
 import {
   MAX_HUB_FRAME_CHARS,
   currentServerKeys,
+  currentServerName,
   deviceCompatible,
   hubArtwork,
   hubBrowse,
   hubPlayableTracks,
+  inOwnRoom,
   readHubBrowseRequest,
   readHubDevices,
   readHubFrame,
   readHubRemoteState,
+  readHubRoomId,
+  readHubRooms,
   toHubWsUrl,
   useHubStore,
+  type HubDevice,
   type HubRemoteState,
+  type HubRoom,
 } from '@/features/hub';
 import type { Track } from '@/lib/media/trackTypes';
 import { tvNativeHost } from './tvNativeHost';
@@ -71,12 +77,20 @@ export interface TvPlayOnDevice {
   active: boolean;
   castFrom?: string;
   server?: string[];
+  /** The player's room: one music server + account (psysonic-hub docs/PROTOCOL.md, "Rooms"). */
+  room?: string;
 }
 
 /** How long a handoff may take before the list says it did not work. */
 const TRANSFER_TIMEOUT_MS = 15_000;
 
 let playOnDevices: TvPlayOnDevice[] = [];
+/** The hub's devices as the app reads them, for the room rules shared with the app (hubRooms.ts). */
+let hubDevices: HubDevice[] = [];
+/** The hub's rooms in its order; empty from a hub without rooms. */
+let hubRooms: HubRoom[] = [];
+/** This TV's room as the welcome named it. */
+let ownRoomId: string | null = null;
 let remote: HubRemoteState | null = null;
 let connected = false;
 let transfer: { to: string; failed?: string } | null = null;
@@ -97,26 +111,72 @@ function readPlayOnDevices(raw: unknown): TvPlayOnDevice[] {
       active: d.active === true,
       ...(typeof d.castFrom === 'string' && d.castFrom ? { castFrom: d.castFrom.slice(0, 60) } : {}),
       ...(Array.isArray(d.server) ? { server: d.server.filter((k): k is string => typeof k === 'string').slice(0, 4) } : {}),
+      ...(typeof d.room === 'string' && d.room ? { room: d.room.slice(0, 80) } : {}),
     }];
   }).slice(0, 32);
 }
 
-/** The list for the player's "Wiedergeben auf" sheet: the TV first, then the others. */
+/**
+ * Whether a player plays for this TV's music server. Each server (room) plays on its own: a
+ * player of another one is listed, never mirrored, controlled or handed playback to.
+ */
+function inTvRoom(d: Pick<TvPlayOnDevice, 'room'>): boolean {
+  return inOwnRoom({ devices: hubDevices, deviceId: useHubStore.getState().deviceId, room: ownRoomId }, d);
+}
+
+/** The player of this TV's room that plays, this TV included. */
+function activeHere(): TvPlayOnDevice | undefined {
+  return playOnDevices.find(d => d.active && inTvRoom(d));
+}
+
+/**
+ * The list in sheet order: with several music servers this TV's own first (the TV on top), then
+ * the others in the hub's order; with one server the TV first, then the rest as the hub sent them.
+ */
+function orderedPlayOn(self: string): Array<TvPlayOnDevice & { group: HubRoom | null }> {
+  const selfFirst = (list: TvPlayOnDevice[]) => [...list].sort((a, b) => (a.id === self ? -1 : b.id === self ? 1 : 0));
+  if (hubRooms.length < 2) return selfFirst(playOnDevices).map(d => ({ ...d, group: null }));
+  const ownId = playOnDevices.find(d => d.id === self)?.room ?? ownRoomId;
+  const own = hubRooms.find(r => r.id === ownId) ?? { id: ownId ?? '', active: null };
+  const out: Array<TvPlayOnDevice & { group: HubRoom | null }> = selfFirst(playOnDevices.filter(inTvRoom)).map(d => ({ ...d, group: own }));
+  for (const room of hubRooms) {
+    if (room.id === own.id) continue;
+    out.push(...playOnDevices.filter(d => d.room === room.id && !inTvRoom(d)).map(d => ({ ...d, group: room })));
+  }
+  // A player whose room the list does not name yet still shows, at the end.
+  const shown = new Set(out.map(d => d.id));
+  out.push(...playOnDevices.filter(d => !shown.has(d.id)).map(d => ({ ...d, group: null })));
+  return out;
+}
+
+/**
+ * The list for the player's "Wiedergeben auf" sheet: the TV first, then the others; with several
+ * music servers one group each (`groupStart` opens one, under the name the user gave the server).
+ */
 export function tvHubPlayOn() {
   const { deviceId: self, serverCheck } = useHubStore.getState();
-  const active = playOnDevices.find(d => d.active);
+  const active = activeHere();
   const source = active ?? playOnDevices.find(d => d.id === self);
-  const devices = [...playOnDevices]
-    .sort((a, b) => (a.id === self ? -1 : b.id === self ? 1 : 0))
-    .map(d => ({
+  let lastGroup: string | null = null;
+  const devices = orderedPlayOn(self).map(d => {
+    const elsewhere = !inTvRoom(d);
+    const groupStart = d.group !== null && d.group.id !== lastGroup;
+    lastGroup = d.group?.id ?? null;
+    return {
       id: d.id,
       name: d.name,
       kind: d.kind,
       active: d.active,
       self: d.id === self,
       castFrom: d.castFrom ?? null,
-      blocked: !d.active && !deviceCompatible(source, d, serverCheck !== false),
-    }));
+      // Another server's player is not picked by design; "blocked" stays the server check within a room.
+      blocked: !elsewhere && !d.active && !deviceCompatible(source, d, serverCheck !== false),
+      elsewhere,
+      groupStart,
+      groupName: d.group?.name ?? null,
+      groupN: d.group?.n ?? null,
+    };
+  });
   const elsewhere = active && active.id !== self ? active : null;
   return {
     connected,
@@ -155,7 +215,8 @@ const REMOTE_ACTIONS = new Set(['toggle', 'next', 'prev']);
 export function tvHubRemoteCommand(args: Args) {
   const action = typeof args.action === 'string' ? args.action : '';
   const self = useHubStore.getState().deviceId;
-  const to = playOnDevices.find(d => d.active && d.id !== self)?.id;
+  const playing = activeHere();
+  const to = playing && playing.id !== self ? playing.id : undefined;
   if (!REMOTE_ACTIONS.has(action) || !to || !sendFn) return { ok: false };
   sendFn({ t: 'command', to, action, args: null });
   // The bar shows the press at once; the device's next state confirms or corrects it.
@@ -175,6 +236,9 @@ function endTransfer(failed?: string) {
 function resetPlayOn() {
   connected = false;
   playOnDevices = [];
+  hubDevices = [];
+  hubRooms = [];
+  ownRoomId = null;
   remote = null;
   clearTimeout(transferTimer);
   transfer = null;
@@ -185,6 +249,9 @@ function resetPlayOn() {
 export function tvHubTransfer(args: Args) {
   const to = String(args.to ?? '');
   if (!to || !sendFn) return { ok: false };
+  // Music does not move between servers: a player of another one is never a target.
+  const target = playOnDevices.find(d => d.id === to);
+  if (target && !inTvRoom(target)) return { ok: false };
   sendFn({ t: 'transfer', to });
   clearTimeout(transferTimer);
   transfer = { to };
@@ -383,7 +450,7 @@ export function installTvHubLink(): () => void {
     const { enabled, url, token, deviceId, deviceName } = useHubStore.getState();
     const wsUrl = toHubWsUrl(url);
     if (stopped || !enabled || !wsUrl || !token) {
-      setRuntime({ status: 'off', devices: [] });
+      setRuntime({ status: 'off', devices: [], rooms: [], room: null });
       return;
     }
     setRuntime({ status: 'connecting' });
@@ -394,8 +461,10 @@ export function installTvHubLink(): () => void {
     sock.onopen = () => {
       void currentServerKeys().then(server => {
         if (ws !== sock) return;
-        lastServerKeys = JSON.stringify(server);
-        send({ t: 'hello', v: PROTOCOL, token, deviceId, name: deviceName, kind: 'tv', server });
+        // The hub names this server's room after it; an address or user name is never sent.
+        const serverName = currentServerName();
+        lastServerKeys = JSON.stringify([server, serverName]);
+        send({ t: 'hello', v: PROTOCOL, token, deviceId, name: deviceName, kind: 'tv', server, ...(serverName ? { serverName } : {}) });
       });
     };
 
@@ -414,10 +483,13 @@ export function installTvHubLink(): () => void {
             sendFn = send;
             connected = true;
             playOnDevices = readPlayOnDevices(m.devices);
+            hubDevices = readHubDevices(m.devices);
+            hubRooms = readHubRooms(m.rooms);
+            ownRoomId = readHubRoomId(m.room);
             remote = null;
             takeRemoteState(m.state);
             playOnChanged();
-            setRuntime({ status: 'connected', devices: readHubDevices(m.devices), serverCheck: m.serverCheck !== false });
+            setRuntime({ status: 'connected', devices: hubDevices, rooms: hubRooms, room: ownRoomId, serverCheck: m.serverCheck !== false });
             lastStateKey = '';
             lastQueueJson = '';
             sendStateIfChanged(true);
@@ -433,7 +505,9 @@ export function installTvHubLink(): () => void {
             }, PING_MS);
             break;
           case 'devices':
-            setRuntime({ devices: readHubDevices(m.devices) });
+            hubDevices = readHubDevices(m.devices);
+            hubRooms = readHubRooms(m.rooms);
+            setRuntime({ devices: hubDevices, rooms: hubRooms });
             playOnDevices = readPlayOnDevices(m.devices);
             // The target plays: done, also after a timeout (a slow device took over after all).
             if (transfer && playOnDevices.some(d => d.id === transfer?.to && d.active)) endTransfer();
@@ -493,9 +567,9 @@ export function installTvHubLink(): () => void {
     sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null;
     try { sock.close(); } catch { /* already closed */ }
     ws = null;
-    if (code === 4005) return setRuntime({ status: 'unauthorized', devices: [] });
-    if (code === 4004) return setRuntime({ status: 'incompatible', devices: [] });
-    setRuntime({ status: 'error', devices: [] });
+    if (code === 4005) return setRuntime({ status: 'unauthorized', devices: [], rooms: [], room: null });
+    if (code === 4004) return setRuntime({ status: 'incompatible', devices: [], rooms: [], room: null });
+    setRuntime({ status: 'error', devices: [], rooms: [], room: null });
     const refused = code === 4011 || code === 4010;
     retry = setTimeout(connect, refused ? 60_000 : BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)]);
   };
@@ -507,10 +581,11 @@ export function installTvHubLink(): () => void {
     clearTimeout(serverTimer);
     serverTimer = setTimeout(() => {
       void currentServerKeys().then(server => {
-        const json = JSON.stringify(server);
+        const serverName = currentServerName();
+        const json = JSON.stringify([server, serverName]);
         if (json === lastServerKeys || !sendFn) return;
         lastServerKeys = json;
-        sendFn({ t: 'server', server });
+        sendFn({ t: 'server', server, ...(serverName ? { serverName } : {}) });
       });
     }, 300);
   });
@@ -546,6 +621,6 @@ export function installTvHubLink(): () => void {
     clearTimeout(serverTimer);
     teardown();
     resetPlayOn();
-    setRuntime({ status: 'off', devices: [] });
+    setRuntime({ status: 'off', devices: [], rooms: [], room: null });
   };
 }
