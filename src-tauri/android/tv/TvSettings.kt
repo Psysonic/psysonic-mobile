@@ -267,6 +267,8 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
   var detail by remember { mutableStateOf<(() -> TvSheet?)?>(null) }
   var inDetail by remember { mutableStateOf(false) }
   val detailEntry = remember { FocusRequester() }
+  /** A sheet asked from the right column takes the focus once it is composed (see [ask]). */
+  var enterAsked by remember { mutableStateOf(false) }
   var lyricsSources by remember { mutableStateOf<List<TvLyricsSource>?>(null) }
   var playback by remember { mutableStateOf<TvPlaybackSettings?>(null) }
   var credits by remember { mutableStateOf<TvCredits?>(null) }
@@ -352,8 +354,14 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
 
   /** A question or a next choice, asked from the right column: it replaces what stands there. */
   fun ask(next: TvSheet) {
+    // The option that asked leaves with its sheet. A focus left without its node falls to the
+    // rail, which lets it go only to the right: the focus waits on the setting the sheet belongs
+    // to (its focus shows that setting's own choice, so the next sheet is set after it).
+    returnTo?.let { runCatching { it.requestFocus() } }
     detail = { next }
-    enter()
+    // Not now: the entry is still the old sheet's option until the new sheet is composed, and a
+    // focus put there leaves with it. The new sheet takes the focus itself.
+    enterAsked = true
   }
 
   /** A setting with a choice: focused, the choice stands on the right (OK goes into it). */
@@ -709,6 +717,12 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
             .focusGroup(),
         ) {
           if (shown != null) key(shown::class, (shown as? TvSheet.Choice)?.title) {
+            LaunchedEffect(shown) {
+              if (enterAsked) {
+                enterAsked = false
+                focusWhenReady(detailEntry)
+              }
+            }
             TvSheetPanel(
               shown,
               lyricsSources = lyricsSources.orEmpty(),
