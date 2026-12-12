@@ -191,7 +191,9 @@ phone from a desktop backup. Check the touch side when adding one.
     and the build, and `PSY_MOBILE_PLATFORM=android` (without it Vite builds the iOS web bundle
     and the TV stays on the splash screen). Then
     `npx tauri android build --ci --aab --target aarch64 --target armv7 --features tv`. Play
-    requires 64-bit for TV apps; many TVs and projectors run 32-bit Android.
+    requires 64-bit for TV apps; many TVs and projectors run 32-bit Android. The TV track only
+    accepts bundles that require `android.software.leanback`; `patch-gen.mjs` sets it to
+    required for the TV build and back to optional for the phone build.
 - Both workflows start by hand only (`gh workflow run <file> -f mode=…`); they run on mobile
   `main` unless `--ref` names a branch.
 - Android lint: `android-lint.yml` runs on every pull request that touches `src-tauri/android/`

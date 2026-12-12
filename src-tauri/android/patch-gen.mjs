@@ -211,6 +211,12 @@ manifest = manifest.replace(internet, match => `${match}${manifestBlock('optiona
   ['android.hardware.camera.any', 'android.hardware.camera', ...(TV_BUILD ? ['android.hardware.touchscreen'] : [])]
     .map(name => `    <uses-feature android:name="${name}" android:required="false" tools:replace="android:required" />`)
     .join('\n'))}`);
+// Leanback: Play's dedicated Android TV track only takes bundles that require it, and a
+// phone bundle must not (Play would then hide it from phones). The template declares it
+// optional; the TV build flips it, a phone build after a TV build flips it back.
+const leanbackAt = /(<uses-feature android:name="android\.software\.leanback" android:required=")(?:true|false)(")/;
+if (!leanbackAt.test(manifest)) throw new Error('AndroidManifest.xml: no android.software.leanback feature');
+manifest = manifest.replace(leanbackAt, `$1${TV_BUILD}$2`);
 // The TV launcher's banner (320 × 180, `tv/res/drawable-xhdpi`): Play requires one for a TV
 // app. Only the TV build carries it; a phone build after a TV build loses it again.
 manifest = manifest.replace(/\s+android:banner="[^"]*"/, '');
@@ -493,7 +499,8 @@ afterEvaluate {
             outputs.files.asFileTree.matching { include("**/AndroidManifest.xml") }.forEach { merged ->
                 val text = merged.readText()
                 Regex("<uses-feature[^>]*>").findAll(text)
-                    .filterNot { it.value.contains("android:required=\\"false\\"") }
+                    .filterNot { it.value.contains("android:required=\\"false\\"") }${TV_BUILD ? `
+                    .filterNot { it.value.contains("android.software.leanback") }` : ''}
                     .forEach { throw GradleException("\${merged}: \${it.value} is required, Play would hide the app from devices without it; make it optional in patch-gen.mjs") }
                 // A permission alone implies a required feature unless the feature is declared.
                 if (text.contains("android.permission.CAMERA") &&
@@ -503,6 +510,10 @@ afterEvaluate {
                 // A TV launcher row shows the banner; without one Play refuses the TV build.
                 if (!text.contains("android:banner=\\"@drawable/${TV_BANNER}\\"")) {
                     throw GradleException("\${merged}: the TV build has no android:banner; see patch-gen.mjs")
+                }
+                // Play's dedicated TV track refuses a bundle that does not require leanback.
+                if (!Regex("<uses-feature[^>]*android.software.leanback\\"[^>]*android:required=\\"true\\"").containsMatchIn(text)) {
+                    throw GradleException("\${merged}: the TV build must require android.software.leanback; see patch-gen.mjs")
                 }` : ''}
             }
         }
