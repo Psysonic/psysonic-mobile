@@ -24,17 +24,16 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
-  # The Xcode the TestFlight builds use: Xcode 27.2 (iOS 27.2 SDK) on the `xcode-27` image.
-  # Uploads need the iOS 27 SDK from April 2027, and only an app built with the 27.1 SDK or
-  # later fills the iPhone Duo's inner screen. Pinned so a new runner default does not change
-  # the SDK unnoticed. The app already has the UIScene life cycle (Info.ios.plist scene
-  # manifest, src-tauri/src/ios/scene.rs) that this SDK requires to launch.
-  XCODE_VERSION: '27.2'
+  # The Xcode the TestFlight builds use: Xcode 26.6 on macos-26. Pinned so a new runner
+  # default does not change the SDK unnoticed. Xcode 27.2 links a release build without the
+  # Swift parts of the clipboard, dialog and shell plugins (undefined init_plugin_* symbols);
+  # moving to it again is its own change. Uploads accept the iOS 26 SDK until April 2027.
+  XCODE_VERSION: '26.6'
 
 jobs:
   check:
     if: inputs.mode == 'check'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -105,7 +104,7 @@ jobs:
 
   testflight:
     if: inputs.mode == 'testflight' || inputs.mode == 'symbols'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 150
     env:
       APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
