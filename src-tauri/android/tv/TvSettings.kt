@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -43,7 +45,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -72,12 +76,13 @@ import org.json.JSONObject
  * a few more entries are easier to find than a setting filed where it does not belong.
  */
 private enum class TvSettingsGroup {
-  Server, Hub, Playback, Lyrics, Personal, About;
+  Server, Hub, Lastfm, Playback, Lyrics, Personal, About;
 
   val label: String
     get() = when (this) {
       Server -> TvText.groupServer
       Hub -> TvText.groupHub
+      Lastfm -> TvLastfmInfo.NAME
       Playback -> TvText.groupPlayback
       Lyrics -> TvText.groupLyrics
       Personal -> TvText.groupPersonal
@@ -108,6 +113,8 @@ private sealed class TvSheet {
   class Confirm(val title: String, val text: String, val action: String, val danger: Boolean = false, val onConfirm: () -> Unit) : TvSheet()
   /** What the hub is and where to get it (draft C). */
   object HubInfo : TvSheet()
+  /** The Last.fm sign-in as a QR code for the phone. */
+  class Lastfm(val info: TvLastfmInfo?, val onStart: () -> Unit) : TvSheet()
   /** The rail's entries: on and off, and in which order. */
   object Rail : TvSheet()
 }
@@ -291,6 +298,8 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
   var hubConnectOpen by remember { mutableStateOf(false) }
   var hubKick by remember { mutableStateOf(0) }
   val hubEntry = remember { FocusRequester() }
+  var lastfm by remember { mutableStateOf<TvLastfmInfo?>(null) }
+  val lastfmEntry = remember { FocusRequester() }
 
   // The hub row follows sign-in and connection; a closed sign-in page looks again at once.
   LaunchedEffect(hubKick) {
@@ -352,6 +361,22 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
     scope.launch { focusWhenReady(detailEntry) }
   }
 
+  /** A new Last.fm state. What has the focus on the right may leave with it: then back to the setting first. */
+  fun takeLastfm(next: TvLastfmInfo?) {
+    next ?: return
+    val changes = lastfm?.connected != next.connected || lastfm?.failed != next.failed
+    if (changes && inDetail && returnTo == lastfmEntry) runCatching { lastfmEntry.requestFocus() }
+    lastfm = next
+  }
+
+  // While its tab is open: the phone's confirmation shows within seconds.
+  LaunchedEffect(group) {
+    while (group == TvSettingsGroup.Lastfm) {
+      takeLastfm(tvLastfmInfoOf(runCatching { web.call("lastfmState") as? JSONObject }.getOrNull()))
+      delay(2_000)
+    }
+  }
+
   /** A question or a next choice, asked from the right column: it replaces what stands there. */
   fun ask(next: TvSheet) {
     // The option that asked leaves with its sheet. A focus left without its node falls to the
@@ -398,7 +423,15 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
       // The groups as tabs, like the album sorts: the focus picks the group, Down goes into its
       // settings. Coming up from them lands on the chosen tab, not the nearest one.
       Row(
-        Modifier.padding(bottom = 20.dp).focusRestorer(groupsEntry).focusGroup(),
+        Modifier
+          .padding(bottom = 20.dp)
+          // With large text the tabs are wider than the page: the focus scrolls them along. The
+          // inset keeps the focused tab's edge, which reaches a little out of it, from being cut.
+          .offset(x = (-6).dp)
+          .horizontalScroll(rememberScrollState())
+          .padding(horizontal = 6.dp)
+          .focusRestorer(groupsEntry)
+          .focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         for (g in TvSettingsGroup.entries) {
@@ -572,6 +605,39 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                 TvSettingRow(TvText.hubSignOut, "", arrow = true, onLeft = FocusRequester.Default, modifier = Modifier.showing(outFocus) { outQuestion }) { enter() }
               }
             }
+            TvSettingsGroup.Lastfm -> {
+              val l = lastfm
+              // One row for both states: confirmed on the phone, it changes under the focus.
+              TvSettingRow(
+                if (l == null || l.connected) TvLastfmInfo.NAME else TvText.lastfmConnect,
+                when {
+                  l == null -> ""
+                  !l.connected -> TvText.lastfmConnectNote
+                  l.reconnect -> TvText.lastfmReconnect
+                  else -> TvText.lastfmConnected
+                },
+                value = if (l == null) TvText.loading else l.user.takeIf { l.connected && it.isNotEmpty() },
+                arrow = l?.connected == false, onLeft = FocusRequester.Default,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.showing(lastfmEntry) {
+                  if (lastfm?.connected != false) null
+                  else TvSheet.Lastfm(lastfm) {
+                    scope.launch { takeLastfm(tvLastfmInfoOf(runCatching { web.call("lastfmStart") as? JSONObject }.getOrNull())) }
+                  }
+                },
+              ) { if (lastfm?.connected == false) enter() }
+              if (l?.connected == true) {
+                val outFocus = remember { FocusRequester() }
+                val outQuestion = TvSheet.Confirm(TvText.lastfmSignOut, TvText.lastfmSignOutQuestion, TvText.lastfmSignOut) {
+                  scope.launch {
+                    val next = tvLastfmInfoOf(runCatching { web.call("lastfmDisconnect") as? JSONObject }.getOrNull()) ?: return@launch
+                    // This row goes with the connection: the focus moves up first.
+                    runCatching { lastfmEntry.requestFocus() }
+                    takeLastfm(next)
+                  }
+                }
+                TvSettingRow(TvText.lastfmSignOut, "", arrow = true, onLeft = FocusRequester.Default, modifier = Modifier.showing(outFocus) { outQuestion }) { enter() }
+              }
+            }
             TvSettingsGroup.Playback -> {
               val p = playback
               val transitionFocus = remember { FocusRequester() }
@@ -693,13 +759,14 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
           }
         }
         // The focused setting's choice: on the page before the focus goes in, dimmed until it
-        // does. Right (or OK) goes in on the chosen option, Left or Back returns to the setting.
+        // does (a QR code never: the phone's camera needs its contrast). Right (or OK) goes in on
+        // the chosen option, Left or Back returns to the setting.
         val shown = detail?.invoke()
         Column(
           Modifier
             .weight(1f)
             .fillMaxHeight()
-            .graphicsLayer { alpha = if (inDetail) 1f else TvRules.DETAIL_PREVIEW_ALPHA }
+            .graphicsLayer { alpha = if (inDetail || shown is TvSheet.Lastfm) 1f else TvRules.DETAIL_PREVIEW_ALPHA }
             .onFocusChanged { inDetail = it.hasFocus }
             .focusProperties {
               onEnter = { if (!runCatching { detailEntry.requestFocus() }.getOrDefault(false)) cancelFocusChange() }
@@ -1173,6 +1240,7 @@ private fun TvSheetPanel(
       }
       TvSheet.HubInfo -> TvHubInfo(first, onCancel, inline)
       TvSheet.Rail -> TvRailCustomizer(first)
+      is TvSheet.Lastfm -> TvLastfmConnect(sheet.info, first, sheet.onStart)
     }
   }
 }

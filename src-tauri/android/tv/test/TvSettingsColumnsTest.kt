@@ -30,7 +30,7 @@ class TvSettingsColumnsTest {
 
   @Test fun theChoiceIsShownButQuieterUntilTheFocusIsIn() {
     assertTrue(TvRules.DETAIL_PREVIEW_ALPHA in 0.4f..0.8f)
-    assertTrue(page().contains("alpha = if (inDetail) 1f else TvRules.DETAIL_PREVIEW_ALPHA"))
+    assertTrue(page().contains("alpha = if (inDetail || shown is TvSheet.Lastfm) 1f else TvRules.DETAIL_PREVIEW_ALPHA"))
   }
 
   @Test fun nothingSlidesInOverTheSettings() {

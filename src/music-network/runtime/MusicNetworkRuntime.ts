@@ -38,6 +38,10 @@ export interface ConnectOptions {
   /** Connect-form field values (token, baseUrl, apiKey, apiSecret, …). */
   fields?: Record<string, string>;
   signal?: AbortSignal;
+  /** Shows the provider's sign-in page another way than the host's browser (a QR code). */
+  openExternal?: (url: string) => Promise<void>;
+  /** How long to wait for the user to authorize. Default: the wire's own. */
+  authTimeoutMs?: number;
 }
 
 function deriveAuthBase(origin: string): string {
@@ -92,7 +96,8 @@ export class MusicNetworkRuntime {
       apiKey,
       apiSecret,
       fields,
-      openExternal: this.host.openExternal,
+      openExternal: options.openExternal ?? this.host.openExternal,
+      authTimeoutMs: options.authTimeoutMs,
       signal: options.signal,
     };
 

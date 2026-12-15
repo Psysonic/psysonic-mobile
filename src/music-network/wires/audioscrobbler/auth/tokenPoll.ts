@@ -61,7 +61,7 @@ export const tokenPollStrategy: AuthStrategy = {
     const token = await getToken(ctx);
     await ctx.openExternal(authUrl(ctx.authBase, ctx.apiKey, token));
 
-    const deadline = POLL_TIMEOUT_MS;
+    const deadline = ctx.authTimeoutMs ?? POLL_TIMEOUT_MS;
     let waited = 0;
     while (waited < deadline) {
       await delay(POLL_INTERVAL_MS, ctx.signal);
