@@ -6,6 +6,8 @@ import { setupRadioMprisMetadata } from '@/features/playback/store/audioListener
 import { setupTrackChangeNotification } from '@/features/playback/store/audioListenerSetup/trackChangeNotification';
 import { setupDiscordPresence } from '@/features/playback/store/audioListenerSetup/discordPresence';
 import { setupPrivateModePresence } from '@/features/playback/store/audioListenerSetup/privateModePresence';
+import { setupOwedServerPlays } from '@/features/playback/store/owedServerPlays';
+import { rememberPlayStats } from '@/features/playback/store/submitTrackScrobble';
 import { setupEqDeviceSync } from '@/features/playback/store/audioListenerSetup/eqDeviceSync';
 import { IS_MOBILE_SHELL } from '@/lib/util/platform';
 import { bindRadioEqAttachOnEnable } from '@/features/playback/store/radioPlayer';
@@ -29,6 +31,9 @@ export function initAudioListeners(): () => void {
   const stopTrackChangeNotification = setupTrackChangeNotification();
   const stopDiscordPresence = setupDiscordPresence();
   const stopPrivateModePresence = setupPrivateModePresence();
+  const stopOwedServerPlays = setupOwedServerPlays((play, stats) => {
+    rememberPlayStats(play.trackId, play.serverId, stats);
+  });
   // The phone keeps the EQ per output itself (mobileShell `mobileEqDevice`): the engine sees
   // only "the default output" there.
   const stopEqDeviceSync = IS_MOBILE_SHELL ? () => {} : setupEqDeviceSync();
@@ -40,6 +45,7 @@ export function initAudioListeners(): () => void {
     stopMprisSync();
     stopDiscordPresence();
     stopPrivateModePresence();
+    stopOwedServerPlays();
     stopEngineListeners();
     stopRadioMprisMetadata();
     stopTrackChangeNotification();

@@ -8,6 +8,7 @@ import { watchMeteredNetwork } from '@/lib/network/meteredNetwork';
 import { startLocalPlaybackPathRebase } from '@/features/mobileShell/ios/rebaseLocalPlaybackPaths';
 import { pinFullAppVolume } from '@/features/mobileShell/utils/fullAppVolume';
 import { watchInfiniteQueue } from '@/features/mobileShell/utils/infiniteQueueWatch';
+import { sendOwedPlaysOnReturn } from '@/features/mobileShell/utils/owedPlaysOnReturn';
 import { keepScreenOnForLibraryDownloads } from '@/features/mobileShell/ios/libraryDownloadScreenOn';
 import { resumeWhenCarReconnects } from '@/features/mobileShell/utils/carResume';
 import { keepEqPerIosOutput } from '@/features/mobileShell/ios/iosEqOutput';
@@ -22,6 +23,7 @@ import { keepEqPerIosOutput } from '@/features/mobileShell/ios/iosEqOutput';
  * While a whole library downloads, the screen stays on (the download needs the app open).
  * With the setting on, music the car stopped carries on when CarPlay connects again, and the
  * EQ is kept per output when that is switched on. The home screen widgets learn what plays.
+ * Plays the server missed are sent when the app comes back to the front.
  */
 export default function MobileIosBridge() {
   useIosAudioInterruptions();
@@ -32,6 +34,7 @@ export default function MobileIosBridge() {
   useEffect(() => { startLocalPlaybackPathRebase(); }, []);
   useEffect(() => { pinFullAppVolume(); }, []);
   useEffect(() => watchInfiniteQueue(), []);
+  useEffect(() => sendOwedPlaysOnReturn(), []);
   useEffect(() => keepScreenOnForLibraryDownloads(), []);
   useEffect(() => resumeWhenCarReconnects(), []);
   useEffect(() => keepEqPerIosOutput(), []);
