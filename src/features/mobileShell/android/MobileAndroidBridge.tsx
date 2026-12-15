@@ -7,6 +7,7 @@ import { installAndroidSystemBars } from '@/features/mobileShell/android/android
 import { watchAndroidMeteredNetwork } from '@/features/mobileShell/android/androidNetwork';
 import { pinFullAppVolume } from '@/features/mobileShell/utils/fullAppVolume';
 import { watchInfiniteQueue } from '@/features/mobileShell/utils/infiniteQueueWatch';
+import { sendOwedPlaysOnReturn } from '@/features/mobileShell/utils/owedPlaysOnReturn';
 import { installAndroidAlarm, retireAndroidAlarms } from '@/features/mobileShell/alarm/androidAlarm';
 import { ANDROID_ALARM_AVAILABLE } from '@/features/mobileShell/alarm/alarmAvailability';
 import { keepAwakeForLibraryDownloads } from '@/features/mobileShell/android/libraryDownloadKeepAwake';
@@ -28,6 +29,7 @@ import { installAndroidWidgets } from '@/features/mobileShell/android/androidWid
  * with the setting on carries on music the car stopped when Android Auto connects again, and
  * keeps the EQ per output when that is switched on, and feeds the home screen widgets and
  * Quick Settings tiles.
+ * Plays the server missed are sent when the app comes back to the front.
  * Also the music alarm and its ringing screen.
  */
 export default function MobileAndroidBridge() {
@@ -39,6 +41,7 @@ export default function MobileAndroidBridge() {
   useEffect(() => installAndroidAutoSnapshot(), []);
   useEffect(() => installAndroidBack(), []);
   useEffect(() => watchInfiniteQueue(), []);
+  useEffect(() => sendOwedPlaysOnReturn(), []);
   // The alarm is off for now (alarmAvailability); alarms an older build set are withdrawn.
   useEffect(() => (ANDROID_ALARM_AVAILABLE ? installAndroidAlarm() : retireAndroidAlarms()), []);
   useEffect(() => keepAwakeForLibraryDownloads(), []);

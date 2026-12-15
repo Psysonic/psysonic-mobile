@@ -95,6 +95,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * With a Navidrome library synced through Navidrome's own API, the Composers view said "No composers found" although the songs carry composer tags. Composers now show up. An existing library rebuilds its composer list once on the next start, with a short progress screen; no resync needed.
 
+### Offline plays reach your server later
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1958](https://github.com/Psysonic/psysonic/pull/1958), reported by HiveMind on Discord**
+
+* Songs you play while your server is unreachable are now reported once the connection returns, with the time you actually listened, so they show up in Navidrome's recently played list and play counts. They are kept across restarts.
+
 
 ## [1.57.0]
 
