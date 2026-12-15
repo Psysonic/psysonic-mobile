@@ -48,6 +48,8 @@ export interface ConnectContext {
   fields: Record<string, string>;
   /** Opens an external URL (Tauri shell). Used by token-poll/callback flows. */
   openExternal: (url: string) => Promise<void>;
+  /** How long a token-poll flow waits for the user to authorize. Default: two minutes. */
+  authTimeoutMs?: number;
   /** Resolves when the user cancels the connect dialog. */
   signal?: AbortSignal;
 }

@@ -41,6 +41,8 @@ object TvPlayer {
     val levelling: String = "off",
     val preGainDb: Double = 0.0,
     val fallbackDb: Double = 0.0,
+    /** The share of a song after which it counts as heard. */
+    val countAt: Double = 0.5,
   )
 
   /**
@@ -67,6 +69,9 @@ object TvPlayer {
   @Volatile var resumeSink: (suspend (String, JSONObject) -> Unit)? = null
   /** Asks the web side to have the engine analyse a song ahead (`analyzeAhead`). */
   @Volatile var aheadSink: (suspend (JSONObject) -> Unit)? = null
+  /** Reports a song that counts as heard (`played`); set by the home screen. */
+  @Volatile var playedSink: (suspend (JSONObject) -> Unit)? = null
+  private val playCount = TvPlayCount()
   /** The queue index whose analysis was asked for ahead of its turn, or -1. */
   @Volatile private var analysedAhead = -1
   /** Called before the queue plays (the home screen stops the internet radio there). */
@@ -113,6 +118,7 @@ object TvPlayer {
       levelling = o.optString("levelling", "off"),
       preGainDb = o.optDouble("replayGainPreGainDb", 0.0),
       fallbackDb = o.optDouble("replayGainFallbackDb", 0.0),
+      countAt = o.optDouble("countAtPercent", 50.0) / 100,
     )
   }
 
@@ -160,6 +166,9 @@ object TvPlayer {
             buffering = p.optBoolean("buffering", false),
           )
         }
+        _state.value.let { s ->
+          if (!s.buffering) reportPlayed(s, playCount.progress(s.position, s.duration, audio.countAt))
+        }
         maybeChainNext()
         maybeBlendNext()
         maybeAnalyseNext()
@@ -167,6 +176,7 @@ object TvPlayer {
       }
       "audio:ended" -> {
         val s = _state.value
+        reportPlayed(s, playCount.ended())
         android.util.Log.i("PsysonicTv", "track ended at ${s.index + 1}/${s.queue.size}")
         // The queue's own next song: with crossfade on, the engine ends the song early and
         // fades the next one in. AutoDJ without its own handoff still skips the quiet head.
@@ -185,9 +195,11 @@ object TvPlayer {
         chained = -1
         val s = _state.value
         if (next == s.index + 1 && next < s.queue.size) {
+          reportPlayed(s, playCount.ended())
           val d = e.optDouble("payload", 0.0)
           android.util.Log.i("PsysonicTv", "gapless switch to ${next + 1}/${s.queue.size}")
           _state.update { it.copy(index = next, position = 0.0, duration = if (d > 0) d else it.queue[next].duration) }
+          countFrom(next, 0.0)
           writeResumePoint()
           syncSoon()
         }
@@ -244,6 +256,7 @@ object TvPlayer {
     prepared = false
     analysedAhead = -1
     prefetchedFor = -1
+    playCount.clear()
     _state.value = State(queue = songs, index = start.coerceIn(0, songs.lastIndex))
     playAt(_state.value.index, startSecs = startSecs)
   }
@@ -343,6 +356,7 @@ object TvPlayer {
     }
     qualified = source != null
     prepared = true
+    playCount.clear()
     _state.value = State(queue = songs, index = index, position = position, duration = songs[index].duration)
   }
 
@@ -408,6 +422,31 @@ object TvPlayer {
     scope.launch { runCatching { sink("resumeRemove", point) } }
   }
 
+  /** A play of the song at [index] begins, or goes on at [startSecs]. */
+  private fun countFrom(index: Int, startSecs: Double) {
+    val song = _state.value.queue.getOrNull(index) ?: return
+    playCount.begin("$index:${song.id}", startSecs, song.duration, audio.countAt, System.currentTimeMillis())
+  }
+
+  /** Reports the current song of [s] as heard; [startedAtMs] is null when it does not count (again). */
+  private fun reportPlayed(s: State, startedAtMs: Long?) {
+    val song = s.current
+    val server = server
+    val sink = playedSink
+    if (startedAtMs == null || song == null || server == null || sink == null) return
+    val play = JSONObject()
+      .put("trackId", song.id)
+      .put("serverId", server.forItem(song.serverId).id)
+      .put("title", song.title)
+      .put("artist", song.artist)
+      .put("album", song.album)
+      .put("albumId", song.albumId ?: JSONObject.NULL)
+      .put("duration", if (s.duration > 0) s.duration else song.duration)
+      .put("startedAtMs", startedAtMs)
+    android.util.Log.i("PsysonicTv", "song ${s.index + 1}/${s.queue.size} counts as heard")
+    scope.launch { runCatching { sink(play) } }
+  }
+
   /**
    * [manual]: a pick, which starts at once; the queue running on passes false.
    * [blend]: AutoDJ's plan for the song before: where this one starts and, when AutoDJ
@@ -429,6 +468,7 @@ object TvPlayer {
     preloaded = -1
     setSuppress(false)
     _state.update { it.copy(index = index, position = startSecs, duration = song.duration, buffering = true, error = null) }
+    countFrom(index, startSecs)
     val args = withAnalysis(withGain(JSONObject(), index), index)
       .put("url", TvHotCache.urlFor(server.forItem(song.serverId), song))
       .put("duration", song.duration)
@@ -693,6 +733,7 @@ object TvPlayer {
     heldPaused = false
     chained = -1
     plan = null
+    playCount.clear()
     _state.value = State()
     scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
     android.util.Log.i("PsysonicTv", "queue stopped")

@@ -60,7 +60,7 @@ export { RADIO_STARTING_EVENT } from './store/radioPlayer';
 export { fetchGenreTracksForPlayback } from './utils/playback/genreBrowsePlayback';
 export { resolvePlaybackUrl } from './utils/playback/resolvePlaybackUrl';
 export { rememberPlayStats, submitTrackScrobble } from './store/submitTrackScrobble';
-export { retryOwedServerPlays } from './store/owedServerPlays';
+export { retryOwedServerPlays, setupOwedServerPlays } from './store/owedServerPlays';
 export { useOwedServerPlaysStore } from './store/owedServerPlaysStore';
 export { startupQueueSettled } from './store/startupQueueSettled';
 export { preparePausedRestoreOnStartup } from './store/pausedRestorePrepare';

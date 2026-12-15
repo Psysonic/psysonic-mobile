@@ -17,8 +17,10 @@ import { tvAutodjPlan, tvWaveform } from './tvAutodj';
 import { tvResumePoints, tvResumeRemove, tvResumeSave } from './tvResume';
 import { tvLuckyMixAvailable, tvLuckyMixFill, tvLuckyMixStart } from './tvLuckyMix';
 import { tvRadioPlay, tvRadioStop, tvRandomMix, watchTvRadio } from './tvMixPages';
+import { tvPlayed } from './tvPlays';
 import { tvLibrarySync, tvLibrarySyncStatus } from './tvLibrarySync';
 import { tvHubCancel, tvHubPoll, tvHubSignOut, tvHubStart, tvHubState } from './tvHub';
+import { tvLastfmDisconnect, tvLastfmStart, tvLastfmState } from './tvLastfm';
 import { tvHubRemoteCommand, tvHubReport, tvHubTakeoverFailed, tvHubPlayOn, tvHubTransfer, tvHubYielded } from './tvHubLink';
 import { tvBrowsedServerIds, tvSourceAll, tvSourceServer, tvSourceState, tvSourceToggle } from './tvSource';
 import { runLocalLiveSearch, runNetworkLiveSearch } from '@/lib/library/liveSearchLocal';
@@ -346,6 +348,7 @@ function settings() {
   return {
     lyricsSources: useAuthStore.getState().lyricsSources.map(({ id, enabled }) => ({ id, enabled })),
     ...tvAudioSettings(),
+    countAtPercent: useAuthStore.getState().scrobbleThresholdPercent,
     credits: tvCredits(),
   };
 }
@@ -384,6 +387,9 @@ const handlers: Record<string, (args: Args) => unknown> = {
   hubPoll: () => tvHubPoll(),
   hubCancel: () => tvHubCancel(),
   hubSignOut: () => tvHubSignOut(),
+  lastfmState: () => tvLastfmState(),
+  lastfmStart: () => tvLastfmStart(),
+  lastfmDisconnect: () => tvLastfmDisconnect(),
   hubReport: (args: Args) => tvHubReport(args),
   hubYielded: (args: Args) => tvHubYielded(args),
   hubTakeoverFailed: (args: Args) => tvHubTakeoverFailed(args),
@@ -410,6 +416,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   starred,
   playlists,
   playlist,
+  played: (args: Args) => tvPlayed(args),
   resumeSave: (args: Args) => tvResumeSave(args),
   resumeRemove: (args: Args) => tvResumeRemove(args),
   resumePoints: (args: Args) => tvResumePoints(args),

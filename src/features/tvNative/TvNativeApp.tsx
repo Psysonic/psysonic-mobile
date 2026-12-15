@@ -11,6 +11,7 @@ import { installTvNativeBridge } from './tvNativeBridge';
 import { TvLyricsHost } from './TvLyricsHost';
 import { installTvAudioSync } from './tvAudioSettings';
 import { installTvHubLink } from './tvHubLink';
+import { installTvPlays } from './tvPlays';
 
 /**
  * The web side of the Android TV build: no page, no player. The native TV screens own
@@ -32,7 +33,10 @@ export default function TvNativeApp() {
     const stopAudioSync = installTvAudioSync();
     // The TV as a hub device once it is signed in to a hub (the app's hub client reads the web player).
     const stopHubLink = installTvHubLink();
+    // Songs the server missed are sent once it can be reached.
+    const stopPlays = installTvPlays();
     return () => {
+      stopPlays();
       stopBridge();
       stopAudioSync();
       stopHubLink();
