@@ -132,4 +132,66 @@ class PsysonicRulesTest {
   fun justBelowTheLineIsAPhone() {
     assertEquals(portrait, orientation(smallestWidthDp = PsysonicRules.LARGE_SCREEN_DP - 1, landscapeAllowed = false))
   }
+
+  // ── The car player when a song fails.
+
+  private fun step(passing: Boolean = true, retries: Int = 0, skips: Int = 0, hasNext: Boolean = true) =
+    PsysonicRules.carErrorStep(passing, retries, skips, hasNext)
+
+  @Test
+  fun aNetworkErrorTriesTheSameSongAgainWithGrowingWaits() {
+    val waits = PsysonicRules.CAR_RETRY_WAITS_MS
+    waits.forEachIndexed { retries, wait -> assertEquals(PsysonicRules.CarErrorStep.Retry(wait), step(retries = retries)) }
+    assertEquals(waits.sorted(), waits)
+  }
+
+  @Test
+  fun aSongThatStaysAwayIsSkippedThreeTimesInARowAtMost() {
+    val given = PsysonicRules.CAR_RETRY_WAITS_MS.size
+    assertEquals(PsysonicRules.CarErrorStep.Skip, step(retries = given, skips = 0))
+    assertEquals(PsysonicRules.CarErrorStep.Skip, step(retries = given, skips = 2))
+    assertEquals(PsysonicRules.CarErrorStep.Stop, step(retries = given, skips = 3))
+    assertEquals(PsysonicRules.CarErrorStep.Stop, step(retries = given, hasNext = false))
+  }
+
+  @Test
+  fun aBrokenSongIsSkippedAtOnce() {
+    assertEquals(PsysonicRules.CarErrorStep.Skip, step(passing = false))
+  }
+
+  @Test
+  fun networkAndServerErrorsPassMissingFilesDoNot() {
+    assertEquals(true, PsysonicRules.passingFailure(errorCode = 2001, httpStatus = null))
+    assertEquals(true, PsysonicRules.passingFailure(errorCode = 2004, httpStatus = 502))
+    assertEquals(false, PsysonicRules.passingFailure(errorCode = 2004, httpStatus = 404))
+    assertEquals(false, PsysonicRules.passingFailure(errorCode = 2005, httpStatus = null))
+    assertEquals(false, PsysonicRules.passingFailure(errorCode = 4001, httpStatus = null))
+  }
+
+  @Test
+  fun loadingIsNotReportedAsPlaying() {
+    assertEquals(PsysonicRules.Sound.Buffering, PsysonicRules.sound(wanted = true, heard = false))
+    assertEquals(PsysonicRules.Sound.Playing, PsysonicRules.sound(wanted = true, heard = true))
+    assertEquals(PsysonicRules.Sound.Paused, PsysonicRules.sound(wanted = false, heard = false))
+  }
+
+  // ── The web view's reports while the car player has the session.
+
+  @Test
+  fun aWebViewThatDoesNotPlayLeavesTheCarPlayersSessionAlone() {
+    assertEquals(PsysonicRules.WebReport.Ignore, PsysonicRules.webReport(carPlayerActive = true, webPlays = false))
+    assertEquals(PsysonicRules.WebReport.StopCarPlayer, PsysonicRules.webReport(carPlayerActive = true, webPlays = true))
+    assertEquals(PsysonicRules.WebReport.Accept, PsysonicRules.webReport(carPlayerActive = false, webPlays = false))
+    assertEquals(PsysonicRules.WebReport.Accept, PsysonicRules.webReport(carPlayerActive = false, webPlays = true))
+  }
+
+  // ── The cover on the lock screen and in the car.
+
+  @Test
+  fun aSongWithoutACoverKeepsTheOneOfItsAlbum() {
+    assertEquals(true, PsysonicRules.keepCover(path = "", album = "Album", shownAlbum = "Album"))
+    assertEquals(false, PsysonicRules.keepCover(path = "", album = "Other", shownAlbum = "Album"))
+    assertEquals(false, PsysonicRules.keepCover(path = "", album = null, shownAlbum = null))
+    assertEquals(false, PsysonicRules.keepCover(path = "/covers/a.jpg", album = "Album", shownAlbum = "Album"))
+  }
 }

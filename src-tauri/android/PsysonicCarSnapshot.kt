@@ -25,6 +25,15 @@ object PsysonicCarSnapshot {
 
   fun saveResume(ctx: Context, json: String) = write(ctx, RESUME_FILE, json) {}
 
+  /** The login the copy was made with is gone: its lists and stream addresses go with it. */
+  fun clear(ctx: Context) {
+    val dir = ctx.applicationContext.filesDir
+    writer.execute {
+      for (name in listOf(SNAPSHOT_FILE, RESUME_FILE)) File(dir, name).delete()
+      cached.replaced()
+    }
+  }
+
   private fun write(ctx: Context, name: String, json: String, done: () -> Unit) {
     val dir = ctx.applicationContext.filesDir
     writer.execute {
@@ -52,6 +61,10 @@ object PsysonicCarSnapshot {
    */
   fun list(ctx: Context, node: String): String? =
     snapshot(ctx)?.optJSONObject("lists")?.optJSONObject(node)?.toString()
+
+  /** Title and subtitle of the row that says where the lists missing from the copy are. */
+  fun hint(ctx: Context): JSONObject? =
+    snapshot(ctx)?.optJSONObject("hint")?.takeIf { it.optString("title").isNotEmpty() }
 
   /** The tracks behind a list node, `random`, `favorites` or `offline|<n>`. */
   fun plays(ctx: Context, key: String): JSONArray? =

@@ -7,8 +7,7 @@
  * the car opens most (tabs, Start, playlists, mixes, downloads, radio, the albums and playlists
  * behind them) with the tracks they play, and the queue to resume. The car service shows these
  * lists and plays them with its own player (`PsysonicCarPlayer.kt`) until the app is opened;
- * then the app takes over the car player's queue and position (`takeCarPlayer`), once its own
- * startup queue restore is through (it would replace the queue otherwise).
+ * then the app takes over the car player's queue and position (`androidAutoHandover.ts`).
  */
 import {
   carPlayFavoriteTracks,
@@ -18,21 +17,21 @@ import {
   carPlayShownTracks,
 } from '@/features/mobileShell/car/carplayContent';
 import { carListJson } from '@/features/mobileShell/android/androidAuto';
-import { carAlbumCoverPaths } from '@/features/mobileShell/car/carplayCovers';
-import { usePlayerStore, resolveQueueTrack } from '@/features/playback';
+import { carAlbumCoverPaths, carAlbumCoversOnDisk } from '@/features/mobileShell/car/carplayCovers';
+import { usePlayerStore, resolveQueueTrack, playbackCacheKeyForTrack, resolvePlaybackUrl } from '@/features/playback';
+import { takeOverCarPlayerAfterStart } from '@/features/mobileShell/android/androidAutoHandover';
 import {
-  bindQueueServerId,
-  playbackCacheKeyForTrack,
-  preparePausedRestoreOnStartup,
-  resolvePlaybackUrl,
-  seedQueueResolver,
-  setSeekFallbackVisualTarget,
-  startupQueueSettled,
-  submitTrackScrobble,
-  toQueueItemRefs,
-} from '@/features/playback';
+  carCopyWorthSaving,
+  carServersKey,
+  forgetCarCopy,
+  noteCarCopySaved,
+  savedCarCopyKey,
+} from '@/features/mobileShell/android/androidAutoCopy';
 import { useAuthStore } from '@/store/authStore';
 import { buildStreamUrlForServer } from '@/lib/api/subsonicStreamUrl';
+import { serverAddressEndpoints } from '@/lib/server/serverAddress';
+import { findServerByIdOrIndexKey } from '@/lib/server/serverLookup';
+import i18n from '@/lib/i18n';
 import { frontendDebugLog } from '@/lib/api/debugLog';
 import type { Track } from '@/lib/media/trackTypes';
 import { IS_ANDROID } from '@/lib/util/platform';
@@ -41,8 +40,7 @@ interface CarSnapshotHost {
   /** Older app builds lack them. */
   saveCarSnapshot?(json: string): void;
   saveCarResume?(json: string): void;
-  /** Stops the car player and returns its queue (`CarHandover`), or '' when it played nothing. */
-  takeCarPlayer?(): string;
+  clearCarCopy?(): void;
 }
 
 function host(): CarSnapshotHost | undefined {
@@ -56,6 +54,8 @@ export interface CarSnapshotTrack {
   url: string;
   /** The server stream, for a local file that is gone by the time the car plays it. */
   stream: string;
+  /** The same stream on the server's other address (home or public), or ''. */
+  alt: string;
   /** Absolute path of the album cover on disk, or ''. */
   cover: string;
 }
@@ -72,7 +72,11 @@ export interface CarSnapshot {
   /** Track lists by what plays them: a list node (album, playlist), `random`, `favorites`, `offline|<n>`. */
   plays: Record<string, CarSnapshotTrack[]>;
   /** Radio stations by their row's index. */
-  stations: Record<string, { name: string; url: string; image: string }>;
+  stations: Record<string, { id: string; name: string; url: string; image: string }>;
+  /** The row that says where artists, albums and genres are while the app is closed. */
+  hint: { title: string; subtitle: string };
+  /** The server did not answer for some lists. */
+  incomplete: boolean;
 }
 
 export interface CarResume {
@@ -108,13 +112,25 @@ function slimTrack(track: Track): Track {
   };
 }
 
+/** `url` on the server's other address: the car may start at home or on the road. */
+function onOtherAddress(serverKey: string, url: string): string {
+  const server = findServerByIdOrIndexKey(serverKey);
+  if (!server) return '';
+  const addresses = serverAddressEndpoints(server).map(endpoint => endpoint.url);
+  const current = addresses.find(address => url.startsWith(`${address}/`));
+  const other = addresses.find(address => address !== current);
+  return current && other ? other + url.slice(current.length) : '';
+}
+
 function snapshotTrack(track: Track, covers: Map<string, string>, serverKey?: string): CarSnapshotTrack {
   const sid = serverKey || playbackCacheKeyForTrack(track);
   const url = track.directStreamUrl ?? resolvePlaybackUrl(track.id, sid);
+  const stream = url.startsWith('psysonic-local://') ? buildStreamUrlForServer(sid, track.id) : url;
   return {
     track: slimTrack(track),
     url,
-    stream: url.startsWith('psysonic-local://') ? buildStreamUrlForServer(sid, track.id) : url,
+    stream,
+    alt: onOtherAddress(sid, stream),
     cover: covers.get(track.albumId) ?? '',
   };
 }
@@ -162,7 +178,10 @@ function pruneLists(snapshot: CarSnapshot): void {
 }
 
 export async function buildCarSnapshot(): Promise<CarSnapshot> {
-  const snapshot: CarSnapshot = { v: 1, savedAt: Date.now(), lists: {}, plays: {}, stations: {} };
+  const snapshot: CarSnapshot = {
+    v: 1, savedAt: Date.now(), lists: {}, plays: {}, stations: {}, incomplete: false,
+    hint: { title: i18n.t('carPlay.moreInApp'), subtitle: i18n.t('carPlay.openOnPhone') },
+  };
   const queue = ['tabs'];
   const queued = new Set(queue);
   let albums = 0;
@@ -173,7 +192,10 @@ export async function buildCarSnapshot(): Promise<CarSnapshot> {
     // Covers on disk only: no downloads while the app goes to the background (mobile data).
     const list = JSON.parse(await carListJson(node, { fetchCovers: false })) as CarListPayload;
     // Only a list that loaded belongs in the copy, not the row that says the server is away.
-    if (list.failed) continue;
+    if (list.failed) {
+      snapshot.incomplete = true;
+      continue;
+    }
     snapshot.lists[node] = list;
     for (const section of list.sections) {
       for (const row of section.items) {
@@ -190,27 +212,35 @@ export async function buildCarSnapshot(): Promise<CarSnapshot> {
       }
     }
   }
-  const covers = coversFromLists(snapshot.lists);
+  const played: Record<string, { tracks: Track[]; serverKey?: string }> = {};
   for (const node of Object.keys(snapshot.lists)) {
     const tracks = carPlayShownTracks(node);
-    if (tracks?.length) snapshot.plays[node] = tracks.map(track => snapshotTrack(track, covers));
+    if (tracks?.length) played[node] = { tracks };
   }
   for (const node of playRows) {
     const kind = kindOf(node);
     const [first] = partsOf(node);
-    if ((kind === 'random' || kind === 'luckymix') && !snapshot.plays.random) {
-      const mix = await carPlayRandomMixTracks().catch(() => []);
-      snapshot.plays.random = mix.map(track => snapshotTrack(track, covers));
-    } else if (kind === 'favplay' && !snapshot.plays.favorites) {
-      const favorites = await carPlayFavoriteTracks().catch(() => []);
-      snapshot.plays.favorites = favorites.map(track => snapshotTrack(track, covers));
+    if ((kind === 'random' || kind === 'luckymix') && !played.random) {
+      played.random = { tracks: await carPlayRandomMixTracks().catch(() => []) };
+    } else if (kind === 'favplay' && !played.favorites) {
+      played.favorites = { tracks: await carPlayFavoriteTracks().catch(() => []) };
     } else if (kind === 'offline') {
-      const offline = await carPlayOfflineTracks(Number(first)).catch(() => null);
-      if (offline) snapshot.plays[node] = offline.tracks.map(track => snapshotTrack(track, covers, offline.serverKey));
+      const offline = await carPlayOfflineTracks(Number(first), undefined, false).catch(() => null);
+      if (offline) played[node] = offline;
     } else if (kind === 'radio') {
       const station = carPlayShownStation(Number(first));
-      if (station?.streamUrl) snapshot.stations[first] = { name: station.name, url: station.streamUrl, image: '' };
+      if (station?.streamUrl) snapshot.stations[first] = { id: station.id, name: station.name, url: station.streamUrl, image: '' };
     }
+  }
+  const covers = await carAlbumCoversOnDisk(Object.values(played).flatMap(({ tracks, serverKey }) =>
+    tracks.map(track => ({
+      albumId: track.albumId,
+      coverArt: track.coverArt,
+      serverId: serverKey || playbackCacheKeyForTrack(track),
+    })))).catch(() => new Map<string, string>());
+  for (const [albumId, image] of coversFromLists(snapshot.lists)) covers.set(albumId, image);
+  for (const [node, { tracks, serverKey }] of Object.entries(played)) {
+    if (tracks.length > 0) snapshot.plays[node] = tracks.map(track => snapshotTrack(track, covers, serverKey));
   }
   pruneLists(snapshot);
   return snapshot;
@@ -237,70 +267,29 @@ export async function buildCarResume(): Promise<CarResume | null> {
   };
 }
 
-/** A queue the car player played: the app plays on from the same spot and scrobbles what it heard. */
-interface CarHandover {
-  tracks: Track[];
-  index: number;
-  positionSecs: number;
-  playing: boolean;
-  played: Array<{ track: Track; startedAtMs: number }>;
-}
-
-/** The car player's queue reaches the app's player once that track is playing. */
-const HANDOVER_START_TIMEOUT_MS = 15000;
-/** A startup restore that never finishes must not keep the car player going for good. */
-const HANDOVER_WAIT_LIMIT_MS = 30000;
-
-export function applyCarHandover(handover: CarHandover): void {
-  for (const { track, startedAtMs } of handover.played) {
-    submitTrackScrobble(track, playbackCacheKeyForTrack(track), startedAtMs);
-  }
-  const target = handover.tracks[handover.index];
-  if (!target) return;
-  const atSeconds = handover.positionSecs > 1 ? handover.positionSecs : 0;
-  const player = usePlayerStore.getState();
-  const serverId = target.serverId ?? useAuthStore.getState().activeServerId;
-  const oneServer = !!serverId && handover.tracks.every(track => (track.serverId ?? serverId) === serverId);
-  if (!handover.playing && !player.isPlaying && oneServer) {
-    // Paused in the car: load the queue paused at its spot, as a paused startup restore
-    // does; playing it to pause it after was heard from 0:00 for a moment.
-    seedQueueResolver(serverId, handover.tracks);
-    bindQueueServerId(serverId);
-    const queueItems = toQueueItemRefs(serverId, handover.tracks);
-    usePlayerStore.setState({ queueItems, queueIndex: handover.index, currentTrack: target, currentTime: atSeconds });
-    preparePausedRestoreOnStartup(target, queueItems, handover.index, atSeconds);
-    return;
-  }
-  // The start position rides on the seek target, which `playTrack` starts the track at.
-  setSeekFallbackVisualTarget(atSeconds > 0 ? { trackId: target.id, seconds: atSeconds, setAtMs: Date.now() } : null);
-  player.playTrack(target, handover.tracks, true, false, handover.index);
-  if (handover.playing) return;
-  const startedAt = Date.now();
-  const off = usePlayerStore.subscribe(state => {
-    if (Date.now() - startedAt > HANDOVER_START_TIMEOUT_MS) {
-      off();
-      return;
-    }
-    if (!state.isPlaying || state.currentTrack?.id !== target.id) return;
-    off();
-    state.pause();
-  });
-}
-
 /** Keeps the car's copy current; returns the cleanup. */
 export function installAndroidAutoSnapshot(): () => void {
   if (!IS_ANDROID) return () => {};
   let lastSnapshot = 0;
   let building = false;
+  let serversKey = carServersKey(useAuthStore.getState());
   const saveSnapshot = async () => {
     const save = host()?.saveCarSnapshot;
     if (!save || building || Date.now() - lastSnapshot < SNAPSHOT_MIN_INTERVAL_MS) return;
     building = true;
     const startedAt = performance.now();
     try {
+      const key = serversKey;
       const snapshot = await buildCarSnapshot();
+      // Another login since: this copy is the old one's.
+      if (!key || key !== serversKey) return;
+      if (!carCopyWorthSaving(snapshot, key)) {
+        frontendDebugLog('car', JSON.stringify({ step: 'snapshot', kept: 'earlier' }));
+        return;
+      }
       const json = JSON.stringify(snapshot);
       host()?.saveCarSnapshot?.(json);
+      noteCarCopySaved(key);
       lastSnapshot = Date.now();
       frontendDebugLog('car', JSON.stringify({
         step: 'snapshot',
@@ -320,8 +309,9 @@ export function installAndroidAutoSnapshot(): () => void {
   const saveResume = () => {
     resumeChain = resumeChain
       .then(async () => {
-        const resume = await buildCarResume();
-        if (resume) host()?.saveCarResume?.(JSON.stringify(resume));
+        const key = serversKey;
+        const resume = key ? await buildCarResume() : null;
+        if (resume && key === serversKey) host()?.saveCarResume?.(JSON.stringify(resume));
       })
       .catch(e => frontendDebugLog('car', JSON.stringify({ step: 'resume', error: String(e) })));
   };
@@ -332,6 +322,26 @@ export function installAndroidAutoSnapshot(): () => void {
     clearTimeout(resumeTimer);
     resumeTimer = setTimeout(saveResume, RESUME_DELAY_MS);
   });
+  // A copy of another login (switched, logged out, password changed) neither shows nor plays.
+  let rebuildTimer: ReturnType<typeof setTimeout> | undefined;
+  const dropCopy = () => {
+    host()?.clearCarCopy?.();
+    forgetCarCopy();
+    lastSnapshot = 0;
+  };
+  if (savedCarCopyKey() && savedCarCopyKey() !== serversKey) dropCopy();
+  const offAuth = useAuthStore.subscribe((state, prev) => {
+    if (state.servers === prev.servers && state.activeServerId === prev.activeServerId
+      && state.isLoggedIn === prev.isLoggedIn) return;
+    const next = carServersKey(state);
+    if (next === serversKey) return;
+    serversKey = next;
+    dropCopy();
+    clearTimeout(rebuildTimer);
+    if (!next) return;
+    saveResume();
+    rebuildTimer = setTimeout(() => void saveSnapshot(), SNAPSHOT_FIRST_DELAY_MS);
+  });
   const onVisibility = () => {
     if (document.visibilityState !== 'hidden') return;
     saveResume();
@@ -339,18 +349,12 @@ export function installAndroidAutoSnapshot(): () => void {
   };
   document.addEventListener('visibilitychange', onVisibility);
   const firstTimer = setTimeout(() => void saveSnapshot(), SNAPSHOT_FIRST_DELAY_MS);
-  let disposed = false;
-  void Promise.race([startupQueueSettled, new Promise(resolve => setTimeout(resolve, HANDOVER_WAIT_LIMIT_MS))])
-    .then(() => {
-      const json = disposed ? '' : host()?.takeCarPlayer?.() ?? '';
-      if (!json) return;
-      frontendDebugLog('car', JSON.stringify({ step: 'handover' }));
-      applyCarHandover(JSON.parse(json) as CarHandover);
-    })
-    .catch(e => frontendDebugLog('car', JSON.stringify({ step: 'handover', error: String(e) })));
+  const offHandover = takeOverCarPlayerAfterStart();
   return () => {
-    disposed = true;
+    offHandover();
     offPlayer();
+    offAuth();
+    clearTimeout(rebuildTimer);
     clearTimeout(resumeTimer);
     clearTimeout(firstTimer);
     document.removeEventListener('visibilitychange', onVisibility);

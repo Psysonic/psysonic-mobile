@@ -17,7 +17,7 @@ vi.mock('@/features/playback', async importOriginal => ({
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { makeTrack } from '@/test/helpers/factories';
 import { resetAllStores } from '@/test/helpers/storeReset';
-import { applyCarHandover } from './androidAutoSnapshot';
+import { applyCarHandover } from './androidAutoHandover';
 
 const tracks = [makeTrack({ id: 't1', serverId: 'srv' }), makeTrack({ id: 't2', serverId: 'srv' })];
 

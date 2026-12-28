@@ -71,4 +71,64 @@ object PsysonicRules {
       landscapeAllowed -> user
       else -> portrait
     }
+
+  // ── The car's own player (PsysonicCarPlayer).
+
+  sealed interface CarErrorStep {
+    /** The same song again after `waitMs`. */
+    data class Retry(val waitMs: Long) : CarErrorStep
+    data object Skip : CarErrorStep
+    data object Stop : CarErrorStep
+  }
+
+  /** Waits before the same song is tried again: about 30 s, enough for a tunnel or a change of network. */
+  val CAR_RETRY_WAITS_MS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
+
+  /** Songs skipped in a row before the player gives up: without a network it raced through the whole queue. */
+  private const val CAR_MAX_SKIPS = 3
+
+  /** What follows a failed song; `retries` and `skips` count since music was last heard. */
+  fun carErrorStep(passing: Boolean, retries: Int, skips: Int, hasNext: Boolean): CarErrorStep {
+    val wait = if (passing) CAR_RETRY_WAITS_MS.getOrNull(retries) else null
+    return when {
+      wait != null -> CarErrorStep.Retry(wait)
+      hasNext && skips < CAR_MAX_SKIPS -> CarErrorStep.Skip
+      else -> CarErrorStep.Stop
+    }
+  }
+
+  /**
+   * Whether an error may pass by itself (network, busy server) rather than sit in the song.
+   * The codes are Media3's `PlaybackException.ERROR_CODE_IO_*`.
+   */
+  fun passingFailure(errorCode: Int, httpStatus: Int?): Boolean = when (errorCode) {
+    2000, 2001, 2002 -> true
+    2004 -> httpStatus == null || httpStatus >= 500 || httpStatus == 408 || httpStatus == 429
+    else -> false
+  }
+
+  enum class Sound { Playing, Buffering, Paused }
+
+  /** What the session shows: `wanted` is the listener's wish, `heard` whether sound comes out. */
+  fun sound(wanted: Boolean, heard: Boolean): Sound = when {
+    !wanted -> Sound.Paused
+    heard -> Sound.Playing
+    else -> Sound.Buffering
+  }
+
+  enum class WebReport { Accept, Ignore, StopCarPlayer }
+
+  /**
+   * The web view reports its restored, paused queue as it starts, while the car player still
+   * plays: the session stays the car player's. Once the web view plays, the car player stops.
+   */
+  fun webReport(carPlayerActive: Boolean, webPlays: Boolean): WebReport = when {
+    !carPlayerActive -> WebReport.Accept
+    webPlays -> WebReport.StopCarPlayer
+    else -> WebReport.Ignore
+  }
+
+  /** A song reported without a cover keeps the one shown when it is from the same album. */
+  fun keepCover(path: String, album: String?, shownAlbum: String?): Boolean =
+    path.isEmpty() && album != null && album == shownAlbum
 }

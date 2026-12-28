@@ -16,4 +16,6 @@ export const carPlay = {
   luckyMixStartHint: 'A legtöbbet hallgatott előadóid és legjobbra értékelt dalaid, hasonló dalokkal',
   randomMixStart: 'Véletlen mix indítása',
   showAll: 'Összes mutatása',
+  moreInApp: 'Előadók, albumok és műfajok',
+  openOnPhone: 'Nyisd meg a Psysonicot a telefonon',
 };

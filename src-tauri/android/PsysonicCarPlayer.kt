@@ -4,24 +4,31 @@
 // with it no player (`mobileShell/android/androidAutoSnapshot.ts`). It plays what the web view
 // left in PsysonicCarSnapshot with Media3's ExoPlayer and reports through PsysonicMedia's
 // session (car screen, lock screen, notification), as the web view does. Once the app is open
-// the web view takes over its queue and position (`handover`) and this player stops.
+// the web view takes over its queue and position (`handover`): this player holds still from then
+// on, goes once the web view is heard, and plays on if it is not (`finishHandover`).
 // Plain playback: no crossfade, no loudness levelling, no gapless chaining.
 package dev.psysonic.player
 
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.webkit.WebSettings
+import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
@@ -44,8 +51,39 @@ object PsysonicCarPlayer {
   private var heardSince = 0L
   private var trackStartedAt = 0L
 
+  /** The web view has the queue and is starting it; this player keeps it until that worked. */
+  private var held = false
+  private var playIfReturned = false
+
   /** This player has a queue: commands and the handover are its. */
-  val active: Boolean get() = player != null && queue.isNotEmpty()
+  val active: Boolean get() = player != null && queue.isNotEmpty() && !held
+
+  // ── A song that does not load: tried again, in turn on the server's two addresses.
+  private val main = Handler(Looper.getMainLooper())
+  private var retries = 0
+  private var skips = 0
+  private var retryPending = false
+  private val retry = Runnable {
+    retryPending = false
+    player?.prepare()
+    report()
+  }
+
+  /** Streams of the queue on the server's other address; read on the loading thread. */
+  @Volatile private var otherAddress: Map<String, String> = emptyMap()
+  @Volatile private var onOtherAddress = false
+
+  private fun cancelRetry() {
+    main.removeCallbacks(retry)
+    retryPending = false
+  }
+
+  /** Music is heard, or the listener chose: failures count from here again. */
+  private fun forgetFailures() {
+    cancelRetry()
+    retries = 0
+    skips = 0
+  }
 
   private var appContext: Context? = null
 
@@ -76,15 +114,21 @@ object PsysonicCarPlayer {
     newPlayer(ctx)
   }
 
+  @OptIn(UnstableApi::class)
   private fun newPlayer(ctx: Context): ExoPlayer = ExoPlayer.Builder(ctx.applicationContext.also { appContext = it })
     // The web view's User-Agent, not Android's default `Dalvik/…`: Navidrome keys its players on
     // user + client + User-Agent, so the default would list the car as a player of its own.
     .setMediaSourceFactory(
       DefaultMediaSourceFactory(ctx.applicationContext).setDataSourceFactory(
-        DefaultDataSource.Factory(
-          ctx.applicationContext,
-          DefaultHttpDataSource.Factory().setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext)),
-        ),
+        ResolvingDataSource.Factory(
+          DefaultDataSource.Factory(
+            ctx.applicationContext,
+            DefaultHttpDataSource.Factory().setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext)),
+          ),
+        ) { spec ->
+          val other = if (onOtherAddress) otherAddress[spec.uri.toString()] else null
+          if (other != null) spec.withUri(Uri.parse(other)) else spec
+        },
       ),
     )
     // PsysonicMedia asks for audio focus and answers its loss, as for the web view's player.
@@ -102,6 +146,7 @@ object PsysonicCarPlayer {
   private val listener = object : Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       val now = SystemClock.elapsedRealtime()
+      if (isPlaying) forgetFailures()
       if (isPlaying) heardSince = now else if (heardSince > 0) { heardMs += now - heardSince; heardSince = 0 }
       report()
     }
@@ -123,13 +168,28 @@ object PsysonicCarPlayer {
     override fun onPlayerError(error: PlaybackException) {
       android.util.Log.w(TAG, "song failed: ${error.errorCodeName}")
       val p = player ?: return
-      if (p.hasNextMediaItem()) {
-        p.seekToNextMediaItem()
-        p.prepare()
-        p.play()
-      } else {
-        report()
+      val status = generateSequence<Throwable>(error) { it.cause }
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+      val passing = PsysonicRules.passingFailure(error.errorCode, status)
+      when (val step = PsysonicRules.carErrorStep(passing, retries, skips, p.hasNextMediaItem())) {
+        is PsysonicRules.CarErrorStep.Retry -> {
+          retries++
+          if (otherAddress.isNotEmpty()) onOtherAddress = !onOtherAddress
+          // A station goes on live, a song from where it stopped.
+          if (radio) p.seekToDefaultPosition()
+          retryPending = true
+          main.postDelayed(retry, step.waitMs)
+        }
+        PsysonicRules.CarErrorStep.Skip -> {
+          skips++
+          retries = 0
+          p.seekToNextMediaItem()
+          p.prepare()
+        }
+        // The queue stays, and Play tries again.
+        PsysonicRules.CarErrorStep.Stop -> p.pause()
       }
+      report()
     }
   }
 
@@ -170,10 +230,14 @@ object PsysonicCarPlayer {
     )
   }
 
+  /** The listener wants music: also while a song loads or waits to be tried again. */
+  private fun wanted(p: Player): Boolean = p.playWhenReady && p.playbackState != Player.STATE_ENDED &&
+    (p.playbackState != Player.STATE_IDLE || retryPending)
+
   private fun report() {
     val p = player ?: return
-    val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED && p.playbackState != Player.STATE_IDLE
-    PsysonicMedia.reportNative(playing, p.currentPosition)
+    if (held) return
+    PsysonicMedia.reportNative(wanted(p), p.currentPosition, buffering = !p.isPlaying)
   }
 
   private fun uriFor(entry: JSONObject): Uri {
@@ -190,6 +254,11 @@ object PsysonicCarPlayer {
     if (entries.isEmpty()) return false
     val p = ensurePlayer(ctx)
     countHeard()
+    forgetFailures()
+    held = false
+    otherAddress = entries.mapNotNull { entry ->
+      entry.optString("alt").ifEmpty { null }?.let { entry.optString("stream") to it }
+    }.toMap()
     queue = entries
     radio = isRadio
     lastTrack = null
@@ -221,7 +290,7 @@ object PsysonicCarPlayer {
       "favplay" -> start(ctx, entries(PsysonicCarSnapshot.plays(ctx, "favorites")).shuffled(), 0)
       "offline" -> start(ctx, entries(PsysonicCarSnapshot.plays(ctx, mediaId)), 0)
       "radio" -> PsysonicCarSnapshot.station(ctx, first)?.let { station ->
-        start(ctx, listOf(JSONObject().put("url", station.optString("url")).put("name", station.optString("name"))), 0, isRadio = true)
+        start(ctx, listOf(JSONObject().put("id", station.optString("id")).put("url", station.optString("url")).put("name", station.optString("name"))), 0, isRadio = true)
       } ?: false
       else -> resume(ctx)
     }
@@ -288,6 +357,7 @@ object PsysonicCarPlayer {
    */
   private fun playOn() {
     val p = player ?: return
+    forgetFailures()
     if (p.playbackState == Player.STATE_IDLE) p.prepare()
     // At the end of the queue `play()` did nothing and the car's Play button seemed dead:
     // start the queue again from its first song.
@@ -300,34 +370,95 @@ object PsysonicCarPlayer {
     val p = player
     when (name) {
       "play" -> if (active) playOn() else resume(ctx)
-      "pause", "stop" -> p?.pause()
-      "next" -> if (p?.hasNextMediaItem() == true) p.seekToNextMediaItem()
-      "prev" -> p?.let { if (it.currentPosition > 3000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem() }
+      "pause", "stop" -> {
+        cancelRetry()
+        p?.pause()
+        report()
+      }
+      "next" -> if (p?.hasNextMediaItem() == true) {
+        p.seekToNextMediaItem()
+        loadPicked(p)
+      }
+      "prev" -> p?.let {
+        if (it.currentPosition > 3000 || !it.hasPreviousMediaItem()) it.seekTo(0) else it.seekToPreviousMediaItem()
+        loadPicked(it)
+      }
       "seek" -> p?.seekTo((seconds * 1000).toLong())
     }
   }
 
+  /** A song picked while the one before failed: a failed player only moves on once prepared. */
+  private fun loadPicked(p: Player) {
+    forgetFailures()
+    if (p.playWhenReady && p.playbackState == Player.STATE_IDLE) p.prepare()
+  }
+
   /**
-   * The app is open: its player takes the queue from here. Returns what it needs (the queue,
-   * where it stood, whether it played, the songs to scrobble) and stops this player.
+   * The app is open: its player takes the queue or station from here. Returns what it needs
+   * (where it stood, whether it played, the songs to scrobble). This player holds still from now
+   * on, so the two never play at once, and goes with `finishHandover`.
    */
   fun handover(ctx: Context? = null): String? {
     val p = player ?: return storedHandover(ctx)
-    // The session shows paused until the app's player reports; it stayed on "playing" (wake
-    // lock, foreground service) when the app then played nothing.
-    PsysonicMedia.reportNative(false, p.currentPosition)
-    if (queue.isEmpty() || radio) {
+    if (held) return null
+    if (queue.isEmpty()) {
       release()
       return null
     }
+    val playing = wanted(p)
     val json = JSONObject()
-      .put("tracks", JSONArray(queue.map { it.getJSONObject("track") }))
+      .put("tracks", if (radio) JSONArray() else JSONArray(queue.map { it.getJSONObject("track") }))
       .put("index", p.currentMediaItemIndex)
       .put("positionSecs", p.currentPosition / 1000.0)
-      .put("playing", p.isPlaying)
+      .put("playing", playing)
       .put("played", JSONArray(played.toString()))
-    release()
+    if (radio) {
+      val station = queue.first()
+      json.put(
+        "station",
+        JSONObject().put("id", station.optString("id")).put("name", station.optString("name"))
+          .put("url", station.optString("url")),
+      )
+    }
+    // The app scrobbles these now; given back, this player counts from here.
+    forgetPlayed()
+    cancelRetry()
+    held = true
+    playIfReturned = playing
+    p.pause()
+    PsysonicMedia.reportNative(playing, p.currentPosition, buffering = true)
+    main.postDelayed(returnUnanswered, HANDOVER_LIMIT_MS)
     return json.toString()
+  }
+
+  /** The web view never said how it went (it was stopped, or an error got in the way). */
+  private val returnUnanswered = Runnable { finishHandover(false) }
+
+  /** Longer than the web view gives itself (`HANDOVER_START_TIMEOUT_MS` in androidAutoHandover.ts). */
+  private const val HANDOVER_LIMIT_MS = 30_000L
+
+  /** `taken`: the app plays, this player goes. Otherwise it carries on where it stood. */
+  fun finishHandover(taken: Boolean) {
+    main.removeCallbacks(returnUnanswered)
+    if (taken) {
+      release()
+      return
+    }
+    if (!held) return
+    held = false
+    android.util.Log.w(TAG, "the app did not take over, playing on")
+    metadata()
+    if (playIfReturned) playOn()
+    report()
+  }
+
+  /** A button pressed while the app takes over: it counts if the queue comes back. */
+  fun commandWhileHeld(name: String) {
+    if (!held) return
+    when (name) {
+      "play" -> playIfReturned = true
+      "pause", "stop" -> playIfReturned = false
+    }
   }
 
   /**
@@ -348,14 +479,31 @@ object PsysonicCarPlayer {
       .toString()
   }
 
-  /** The app plays something of its own: this player stops, its queue is dropped. */
+  /**
+   * The app plays something of its own: this player stops, its queue is dropped. The songs
+   * heard stay on disk for the app to scrobble (`storedHandover`).
+   */
   fun stop() {
     val p = player ?: return
-    PsysonicMedia.reportNative(false, p.currentPosition)
-    release()
+    // While held, the app has the current song and counts it itself.
+    if (!held) {
+      countHeard()
+      PsysonicMedia.reportNative(false, p.currentPosition)
+    }
+    release(keepPlayed = true)
   }
 
-  private fun release() {
+  private fun forgetPlayed() {
+    while (played.length() > 0) played.remove(0)
+    clearPlayed(appContext)
+  }
+
+  private fun release(keepPlayed: Boolean = false) {
+    main.removeCallbacks(returnUnanswered)
+    forgetFailures()
+    held = false
+    otherAddress = emptyMap()
+    onOtherAddress = false
     player?.removeListener(listener)
     player?.release()
     player = null
@@ -365,7 +513,7 @@ object PsysonicCarPlayer {
     heardMs = 0
     heardSince = 0
     trackStartedAt = 0
-    while (played.length() > 0) played.remove(0)
-    clearPlayed(appContext)
+    // In memory only: the next player reads what is on disk again.
+    if (keepPlayed) while (played.length() > 0) played.remove(0) else forgetPlayed()
   }
 }

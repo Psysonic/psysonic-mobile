@@ -144,7 +144,7 @@ object PsysonicMedia {
     carRequests.clear()
     lateCarRequests.clear()
     for ((node, reply) in waiting) {
-      reply(ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems) ?: emptyList())
+      copiedCarItems(ctx, node, reply)
     }
   }
 
@@ -217,7 +217,7 @@ object PsysonicMedia {
   }
 
   /** The web view's Android Auto half is listening (androidAuto.ts reports it). */
-  private var carListsReady = false
+  @Volatile private var carListsReady = false
 
   fun webReady(): Boolean = webView != null && carListsReady
 
@@ -299,13 +299,31 @@ object PsysonicMedia {
   fun copiedCarItems(ctx: Context?, node: String, reply: (List<MediaBrowserCompat.MediaItem>?) -> Unit) {
     carIconThread.execute {
       val items = runCatching {
-        ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems)
+        ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems)?.let { it + copyHint(ctx, node) }
           ?: (if (node == PsysonicAutoService.ROOT) cachedCarTabsJson() else null)
             ?.let(::carItems)?.takeIf { it.isNotEmpty() }
       }.getOrNull()
       main.post { reply(items) }
     }
   }
+
+  /**
+   * The copy holds no artists, albums and genres: a row in the library says so while the app
+   * is closed. With the app open (the copy only stands in for a slow answer) it would be wrong.
+   */
+  private fun copyHint(ctx: Context, node: String): List<MediaBrowserCompat.MediaItem> {
+    if (node != CAR_LIBRARY_NODE || webReady()) return emptyList()
+    val hint = PsysonicCarSnapshot.hint(ctx) ?: return emptyList()
+    val description = MediaDescriptionCompat.Builder()
+      .setMediaId(PsysonicAutoService.OPEN_ON_PHONE)
+      .setTitle(hint.optString("title"))
+      .setSubtitle(hint.optString("subtitle"))
+      .build()
+    return listOf(MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE))
+  }
+
+  /** The library tab's node (`carplayContent.ts`). */
+  private const val CAR_LIBRARY_NODE = "library"
 
   private fun carListResult(id: Int, json: String) {
     val (node, reply) = carRequests.remove(id) ?: run {
@@ -566,6 +584,7 @@ object PsysonicMedia {
         PsysonicCarPlayer.command(ctx, name, seconds)
         return@post
       }
+      PsysonicCarPlayer.commandWhileHeld(name)
       if (!webReady()) {
         // The app is closed: the car player plays the copy the app left, if there is one.
         if (ctx != null && name == "play" && PsysonicCarSnapshot.resume(ctx) != null) {
@@ -654,10 +673,34 @@ object PsysonicMedia {
     )
   }
 
-  fun reportNative(isPlaying: Boolean, positionMs: Long) = setPlayback(isPlaying, positionMs)
+  /** `buffering`: playback is wanted, but no sound comes out yet. */
+  fun reportNative(isPlaying: Boolean, positionMs: Long, buffering: Boolean = false) =
+    setPlayback(isPlaying, positionMs, buffering)
+
+  /** The song the web view reported while the car player had the session. */
+  private var heldBackMetadata: String? = null
+
+  private fun webMetadata(json: String) {
+    heldBackMetadata = if (PsysonicCarPlayer.active) json else null
+    if (heldBackMetadata == null) setMetadata(json)
+  }
+
+  private fun webPlayback(isPlaying: Boolean, positionMs: Long) {
+    when (PsysonicRules.webReport(PsysonicCarPlayer.active, isPlaying)) {
+      PsysonicRules.WebReport.Ignore -> return
+      PsysonicRules.WebReport.StopCarPlayer -> PsysonicCarPlayer.stop()
+      PsysonicRules.WebReport.Accept -> {}
+    }
+    heldBackMetadata?.let(::setMetadata)
+    heldBackMetadata = null
+    setPlayback(isPlaying, positionMs)
+  }
 
   /** The TV's native radio: a station plays through the web view's audio element. */
   fun radioNative(on: Boolean) = setRadio(on)
+
+  /** The album `cover` belongs to. */
+  private var shownAlbum: String? = null
 
   private fun setMetadata(json: String) {
     val ctx = appContext ?: return
@@ -667,9 +710,13 @@ object PsysonicMedia {
     val album = o.optString("album").ifEmpty { null }
     val durationMs = (o.optDouble("durationSecs", 0.0) * 1000).toLong()
     // Only covers from the app's own cache: remote cover URLs carry the server login.
-    cover = o.optString("coverPath").ifEmpty { null }?.let { path ->
-      runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+    val coverPath = o.optString("coverPath")
+    if (!PsysonicRules.keepCover(coverPath, album, shownAlbum)) {
+      cover = coverPath.ifEmpty { null }?.let { path ->
+        runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+      }
     }
+    shownAlbum = album
     val meta = MediaMetadataCompat.Builder()
       .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
       .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
@@ -680,12 +727,17 @@ object PsysonicMedia {
     if (playing || PsysonicMediaService.running) PsysonicMediaService.refresh(ctx)
   }
 
-  private fun setPlayback(isPlaying: Boolean, positionMs: Long) {
+  private fun setPlayback(isPlaying: Boolean, positionMs: Long, buffering: Boolean = false) {
     val ctx = appContext ?: return
     val s = ensureSession(ctx)
-    val state = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+    val state = when (PsysonicRules.sound(wanted = isPlaying, heard = !buffering)) {
+      PsysonicRules.Sound.Playing -> PlaybackStateCompat.STATE_PLAYING
+      PsysonicRules.Sound.Buffering -> PlaybackStateCompat.STATE_BUFFERING
+      PsysonicRules.Sound.Paused -> PlaybackStateCompat.STATE_PAUSED
+    }
+    val speed = if (state == PlaybackStateCompat.STATE_PLAYING) 1f else 0f
     s.setPlaybackState(
-      playbackState(state, positionMs.coerceAtLeast(0), if (isPlaying) 1f else 0f, SystemClock.elapsedRealtime()),
+      playbackState(state, positionMs.coerceAtLeast(0), speed, SystemClock.elapsedRealtime()),
     )
     if (isPlaying == playing && PsysonicMediaService.running) return
     playing = isPlaying
@@ -907,12 +959,12 @@ object PsysonicMedia {
   private object JsBridge {
     @JavascriptInterface
     fun setMetadata(json: String) {
-      main.post { runCatching { PsysonicMedia.setMetadata(json) } }
+      main.post { runCatching { PsysonicMedia.webMetadata(json) } }
     }
 
     @JavascriptInterface
     fun setPlayback(isPlaying: Boolean, positionSecs: Double) {
-      main.post { runCatching { PsysonicMedia.setPlayback(isPlaying, (positionSecs * 1000).toLong()) } }
+      main.post { runCatching { PsysonicMedia.webPlayback(isPlaying, (positionSecs * 1000).toLong()) } }
     }
 
     @JavascriptInterface
@@ -967,6 +1019,18 @@ object PsysonicMedia {
     @JavascriptInterface
     fun saveCarResume(json: String) {
       appContext?.let { PsysonicCarSnapshot.saveResume(it, json) }
+    }
+
+    /** Another login: the copy of the old one's lists goes (androidAutoCopy.ts). */
+    @JavascriptInterface
+    fun clearCarCopy() {
+      appContext?.let(PsysonicCarSnapshot::clear)
+    }
+
+    /** The app plays what it took over (`taken`), or it did not get it going. */
+    @JavascriptInterface
+    fun finishCarHandover(taken: Boolean) {
+      main.post { runCatching { PsysonicCarPlayer.finishHandover(taken) } }
     }
 
     /** The app is up: it takes the car player's queue (`PsysonicCarPlayer.handover`), or ''. */

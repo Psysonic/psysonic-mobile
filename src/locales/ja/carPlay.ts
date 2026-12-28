@@ -16,4 +16,6 @@ export const carPlay = {
   luckyMixStartHint: 'よく聴くアーティストと高評価の曲に、似た曲を加えて',
   randomMixStart: 'ランダムミックスを開始',
   showAll: 'すべて表示',
+  moreInApp: 'アーティスト、アルバム、ジャンル',
+  openOnPhone: 'スマートフォンでPsysonicを開いてください',
 };

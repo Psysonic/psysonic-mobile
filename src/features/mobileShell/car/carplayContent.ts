@@ -621,9 +621,11 @@ async function offlineCardFor(index: number, key?: string): Promise<OfflineLibra
 export async function carPlayOfflineTracks(
   index: number,
   key?: string,
+  /** Playing needs the download's server active; listing its songs for the car's copy does not. */
+  switchServer = true,
 ): Promise<{ tracks: Track[]; serverKey: string } | null> {
   const card = await offlineCardFor(index, key);
-  if (!card || !(await ensureServerForOfflineCard(card))) return null;
+  if (!card || (switchServer && !(await ensureServerForOfflineCard(card)))) return null;
   return { tracks: await buildTracksForOfflineCard(card), serverKey: offlineQueueServerKeyForCard(card) };
 }
 
