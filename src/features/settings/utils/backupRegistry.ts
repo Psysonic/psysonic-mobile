@@ -225,6 +225,8 @@ export const BACKUP_EXCLUSIONS: Readonly<Record<string, string>> = {
   'psysonic-local-playback-collision-recovery-v1:': 'recovery copy of local media records on this machine',
   // IndexedDB home of the offline and local-media keys above on the phone (largeStorage.ts).
   'psysonic-large-storage': 'local media records on this machine',
+  // Belongs to a file in the Android app's own storage (androidAutoCopy.ts).
+  'psysonic-car-copy': 'which login the copy of the car lists on this phone belongs to',
   'psysonic-hot-cache': 'cache contents on this disk',
   // Touch shell: restored on a phone without downloads, it would leave nothing to play.
   'psysonic-offline-only': 'offline switch of this device, follows its downloads',
