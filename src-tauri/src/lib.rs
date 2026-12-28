@@ -5,6 +5,8 @@
 mod android;
 mod benchmark;
 mod canonical_migration;
+#[cfg(any(target_os = "android", test))]
+mod car_library;
 pub mod cli;
 mod cover_cache;
 pub(crate) mod desktop_palette;

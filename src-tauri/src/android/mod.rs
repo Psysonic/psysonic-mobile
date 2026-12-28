@@ -2,6 +2,7 @@
 //! (`target_os = "android"`); iOS and the desktop never see it. Shared mobile code
 //! lives outside this folder, iOS's counterpart is `../ios/`. See `MOBILE.md`.
 
+mod car_bridge;
 pub mod context;
 #[cfg(feature = "tv")]
 pub mod tv_bridge;

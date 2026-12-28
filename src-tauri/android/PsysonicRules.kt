@@ -131,4 +131,16 @@ object PsysonicRules {
   /** A song reported without a cover keeps the one shown when it is from the same album. */
   fun keepCover(path: String, album: String?, shownAlbum: String?): Boolean =
     path.isEmpty() && album != null && album == shownAlbum
+
+  // ── Android Auto's nodes (`kind|part|part`, `mobileShell/car/carplayContent.ts`).
+
+  private val LIBRARY_LISTS = setOf(
+    "tabs", "home", "library", "mix", "feed", "artists", "artist", "albums", "album", "genres", "genre", "favorites",
+  )
+
+  /** Lists the library index has: always read from it, so they are the same with the app closed. */
+  fun carLibraryNode(node: String): Boolean = node.substringBefore('|') in LIBRARY_LISTS
+
+  /** "Continue listening". */
+  fun carResumeNode(node: String): Boolean = node == "resume"
 }

@@ -383,6 +383,12 @@ describe('carplayContent', () => {
     expect(mocks.playTrack.mock.calls[0][0].id).toBe('t2');
   });
 
+  it('a tapped song plays from where its list has it now', async () => {
+    mocks.resolveAlbum.mockResolvedValue({ album: {}, songs: [song('t0'), song('t1'), song('t2')] });
+    await carPlayPlay('track|album%7Csrv%7Cal9|1|t2');
+    expect(mocks.playTrack.mock.calls[0][0].id).toBe('t2');
+  });
+
   it('a tapped station plays although this web view never listed the stations', async () => {
     const playRadio = vi.fn();
     mocks.player = { playRadio };

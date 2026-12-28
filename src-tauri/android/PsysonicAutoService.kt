@@ -3,8 +3,9 @@
 //
 // Android Auto: the car browses Psysonic through this service and plays through the
 // MediaSession in PsysonicMedia (now playing, buttons, voice search). The lists are the
-// same the CarPlay screen shows; the web view builds them (`mobileShell/car/carplayContent`,
-// asked through `mobileShell/android/androidAuto.ts`).
+// same the CarPlay screen shows. The library's come from the index through the Rust core
+// (`src-tauri/src/car_library`), whether the app is open or not, the others from the web view
+// (`mobileShell/car/carplayContent`, asked through `mobileShell/android/androidAuto.ts`).
 package dev.psysonic.player
 
 import android.os.Bundle
@@ -75,6 +76,7 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
   override fun onDestroy() {
     if (current === this) current = null
     if (carBrowsing) PsysonicMedia.onCarConnected(false)
+    PsysonicMedia.closeCarLibrary(applicationContext)
     super.onDestroy()
   }
 
@@ -120,21 +122,12 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
       result.sendResult(mutableListOf())
       return
     }
-    if (!PsysonicMedia.webReady()) {
-      // Started by the car with no Psysonic open on the phone: there is no web view yet to
-      // build the lists. Without a copy (an app that never ran this far), the tabs come from
-      // the last run, so the car keeps real tabs; their content says to open the app instead
-      // of showing an empty screen.
-      waiting += parentId
-      // The copy the app left (androidAutoSnapshot.ts): its lists, played by PsysonicCarPlayer.
-      result.detach()
-      PsysonicMedia.copiedCarItems(this, parentId) { items ->
-        result.sendResult((items ?: listOf(openOnPhoneItem())).toMutableList())
-      }
-      return
-    }
     result.detach()
-    PsysonicMedia.requestCarList(parentId) { items ->
+    // With Psysonic closed there is no web view: the lists come from the library index
+    // (PsysonicCarLibrary), and only what that lacks from the copy the app left
+    // (androidAutoSnapshot.ts). Without either, a row says to open the app.
+    PsysonicMedia.carList(applicationContext, parentId) { items, standIn ->
+      if (standIn) waiting += parentId
       result.sendResult((items ?: listOf(openOnPhoneItem())).toMutableList())
     }
   }

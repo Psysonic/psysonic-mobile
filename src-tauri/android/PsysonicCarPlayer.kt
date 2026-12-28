@@ -1,8 +1,9 @@
 // ⚠️ Android territory. Copied into the generated project by `patch-gen.mjs`.
 //
 // The car's own player, for a car start with Psysonic closed: there is no web view then, and
-// with it no player (`mobileShell/android/androidAutoSnapshot.ts`). It plays what the web view
-// left in PsysonicCarSnapshot with Media3's ExoPlayer and reports through PsysonicMedia's
+// with it no player (`mobileShell/android/androidAutoSnapshot.ts`). It plays what the core
+// (PsysonicCarLibrary) or the web view's copy (PsysonicCarSnapshot) gives it with Media3's
+// ExoPlayer and reports through PsysonicMedia's
 // session (car screen, lock screen, notification), as the web view does. Once the app is open
 // the web view takes over its queue and position (`handover`): this player holds still from then
 // on, goes once the web view is heard, and plays on if it is not (`finishHandover`).
@@ -73,6 +74,30 @@ object PsysonicCarPlayer {
   @Volatile private var otherAddress: Map<String, String> = emptyMap()
   @Volatile private var onOtherAddress = false
 
+  // ── Where the queue is, kept for the next start: Android may stop the service at any time.
+  private const val PLACE_EVERY_MS = 10_000L
+  private var stamp = 0L
+
+  private val notePlace = object : Runnable {
+    override fun run() {
+      savePlace()
+      if (player?.isPlaying == true) main.postDelayed(this, PLACE_EVERY_MS)
+    }
+  }
+
+  private fun savePlace() {
+    val p = player ?: return
+    val ctx = appContext ?: return
+    if (held || queue.isEmpty()) return
+    PsysonicCarSnapshot.savePlace(ctx, stamp, p.currentMediaItemIndex, if (radio) 0 else p.currentPosition)
+  }
+
+  /** Now, and from here on every few seconds while it plays. */
+  private fun notePlaceNow() {
+    main.removeCallbacks(notePlace)
+    notePlace.run()
+  }
+
   private fun cancelRetry() {
     main.removeCallbacks(retry)
     retryPending = false
@@ -126,8 +151,10 @@ object PsysonicCarPlayer {
             DefaultHttpDataSource.Factory().setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext)),
           ),
         ) { spec ->
-          val other = if (onOtherAddress) otherAddress[spec.uri.toString()] else null
-          if (other != null) spec.withUri(Uri.parse(other)) else spec
+          val url = spec.uri.toString()
+          val other = if (onOtherAddress) otherAddress[url] else null
+          val at = if (other != null) spec.withUri(Uri.parse(other)) else spec
+          at.withAdditionalHeaders(PsysonicCarSnapshot.headersFor(ctx.applicationContext, other ?: url))
         },
       ),
     )
@@ -148,6 +175,7 @@ object PsysonicCarPlayer {
       val now = SystemClock.elapsedRealtime()
       if (isPlaying) forgetFailures()
       if (isPlaying) heardSince = now else if (heardSince > 0) { heardMs += now - heardSince; heardSince = 0 }
+      notePlaceNow()
       report()
     }
 
@@ -155,7 +183,10 @@ object PsysonicCarPlayer {
       countHeard()
       trackStartedAt = System.currentTimeMillis()
       metadata()
+      notePlaceNow()
       report()
+      // The Start tab names the song to carry on with.
+      PsysonicAutoService.listsChanged(listOf("home", "mix"))
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -218,6 +249,15 @@ object PsysonicCarPlayer {
     val entry = queue.getOrNull(p.currentMediaItemIndex) ?: return
     lastTrack = entry
     val track = entry.optJSONObject("track") ?: JSONObject()
+    entry.optJSONObject("coverFetch")?.let { fetch ->
+      entry.remove("coverFetch")
+      appContext?.let { ctx ->
+        PsysonicMedia.fetchCarPicture(ctx, fetch) { file ->
+          entry.put("cover", file)
+          if (lastTrack === entry && !held) metadata()
+        }
+      }
+    }
     PsysonicMedia.showNative(
       title = if (radio) entry.optString("name") else track.optString("title"),
       artist = track.optString("artist"),
@@ -259,6 +299,8 @@ object PsysonicCarPlayer {
     otherAddress = entries.mapNotNull { entry ->
       entry.optString("alt").ifEmpty { null }?.let { entry.optString("stream") to it }
     }.toMap()
+    // Away from home the first address would cost its whole timeout on the first song.
+    onOtherAddress = entries.first().optString("alt").let { it.isNotEmpty() && PsysonicCarHttp.answers(it) }
     queue = entries
     radio = isRadio
     lastTrack = null
@@ -267,6 +309,9 @@ object PsysonicCarPlayer {
     p.prepare()
     p.play()
     trackStartedAt = System.currentTimeMillis()
+    stamp = trackStartedAt
+    PsysonicCarSnapshot.saveCarQueue(ctx, stamp, entries, isRadio)
+    PsysonicCarSnapshot.savePlace(ctx, stamp, p.currentMediaItemIndex, positionMs)
     metadata()
     android.util.Log.i(TAG, "playing ${entries.size} songs from ${index.coerceIn(0, entries.size - 1)}")
     return true
@@ -274,6 +319,13 @@ object PsysonicCarPlayer {
 
   private fun entries(array: JSONArray?): List<JSONObject> =
     array?.let { a -> (0 until a.length()).map(a::getJSONObject) } ?: emptyList()
+
+  /** What the core made of a tapped row or a spoken request (`PsysonicCarLibrary.play`). */
+  fun playMade(ctx: Context, made: JSONObject): Boolean {
+    val station = made.optJSONObject("station")
+      ?: return start(ctx, entries(made.optJSONArray("tracks")), made.optInt("index"))
+    return start(ctx, listOf(station), 0, isRadio = true)
+  }
 
   private val nodeKind = { node: String -> node.substringBefore('|') }
   private val nodeParts = { node: String -> node.split('|').drop(1).map(Uri::decode) }
@@ -304,7 +356,10 @@ object PsysonicCarPlayer {
     }
     val resume = PsysonicCarSnapshot.resume(ctx) ?: return false
     val positionMs = (resume.optDouble("positionSecs", 0.0) * 1000).toLong()
-    return start(ctx, entries(resume.optJSONArray("tracks")), resume.optInt("index"), positionMs)
+    return start(
+      ctx, entries(resume.optJSONArray("tracks")), resume.optInt("index"), positionMs,
+      isRadio = resume.optBoolean("radio"),
+    )
   }
 
   /**
@@ -420,6 +475,7 @@ object PsysonicCarPlayer {
           .put("url", station.optString("url")),
       )
     }
+    savePlace()
     // The app scrobbles these now; given back, this player counts from here.
     forgetPlayed()
     cancelRetry()
@@ -487,6 +543,7 @@ object PsysonicCarPlayer {
     val p = player ?: return
     // While held, the app has the current song and counts it itself.
     if (!held) {
+      savePlace()
       countHeard()
       PsysonicMedia.reportNative(false, p.currentPosition)
     }
@@ -500,6 +557,7 @@ object PsysonicCarPlayer {
 
   private fun release(keepPlayed: Boolean = false) {
     main.removeCallbacks(returnUnanswered)
+    main.removeCallbacks(notePlace)
     forgetFailures()
     held = false
     otherAddress = emptyMap()

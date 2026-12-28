@@ -194,4 +194,17 @@ class PsysonicRulesTest {
     assertEquals(false, PsysonicRules.keepCover(path = "", album = null, shownAlbum = null))
     assertEquals(false, PsysonicRules.keepCover(path = "/covers/a.jpg", album = "Album", shownAlbum = "Album"))
   }
+
+  // ── Android Auto's lists.
+
+  @Test
+  fun theLibraryAnswersItsOwnLists() {
+    for (node in listOf("tabs", "artists", "artists|B|200", "album|srv|1", "genre|Rock")) {
+      assertTrue(node, PsysonicRules.carLibraryNode(node))
+    }
+    // The server or the open app has these.
+    for (node in listOf("playlists", "playlist|srv|1", "radio", "downloads", "queue", "current")) {
+      assertFalse(node, PsysonicRules.carLibraryNode(node))
+    }
+  }
 }

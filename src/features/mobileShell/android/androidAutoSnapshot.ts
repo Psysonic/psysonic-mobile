@@ -95,7 +95,8 @@ const RESUME_TRACKS = 200;
 /** The copy is rebuilt at most this often (it reads a few hundred lists' worth of the index). */
 const SNAPSHOT_MIN_INTERVAL_MS = 10 * 60 * 1000;
 const SNAPSHOT_FIRST_DELAY_MS = 30 * 1000;
-const RESUME_DELAY_MS = 2000;
+/** Before the car's Start tab, which names the song, is asked for again (`SONG_TABS_DELAY`). */
+const RESUME_DELAY_MS = 500;
 
 const kindOf = (node: string) => node.split('|')[0];
 const partsOf = (node: string) => node.split('|').slice(1).map(decodeURIComponent);

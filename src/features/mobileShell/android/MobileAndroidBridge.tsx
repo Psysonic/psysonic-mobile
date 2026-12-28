@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { installAndroidAuto } from '@/features/mobileShell/android/androidAuto';
+import { installAndroidAutoAccess } from '@/features/mobileShell/android/androidAutoAccess';
 import { installAndroidAutoSnapshot } from '@/features/mobileShell/android/androidAutoSnapshot';
 import { installAndroidBack } from '@/features/mobileShell/android/androidBack';
 import { installAndroidMediaCommands } from '@/features/mobileShell/android/androidMedia';
@@ -42,6 +43,7 @@ export default function MobileAndroidBridge() {
   useEffect(() => watchAndroidMeteredNetwork(), []);
   useEffect(() => installAndroidAuto(), []);
   useEffect(() => installAndroidAutoSnapshot(), []);
+  useEffect(() => installAndroidAutoAccess(), []);
   useEffect(() => installAndroidBack(), []);
   useEffect(() => watchInfiniteQueue(), []);
   useEffect(() => sendOwedPlaysOnReturn(), []);

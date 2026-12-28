@@ -138,7 +138,7 @@ function trackListRows(listNode: string, tracks: Track[], source?: QueueSource):
     },
     {
       items: tracks.slice(0, LIST_LIMIT).map((track, index) => ({
-        node: node('track', listNode, String(index)),
+        node: node('track', listNode, String(index), track.id),
         title: track.title,
         subtitle: track.artist,
         browse: false,
@@ -560,7 +560,7 @@ async function listFor(id: string): Promise<CarPlayList> {
  * Plays a row of `listNode`. The car can show a list this web view never built (it was built
  * before a restart, or comes from the copy the car keeps): it is loaded first.
  */
-async function playShown(listNode: string, index: number, shuffle: boolean): Promise<void> {
+async function playShown(listNode: string, index: number, shuffle: boolean, trackId?: string): Promise<void> {
   if (!shownTracks.get(listNode)?.tracks.length) await listFor(listNode);
   const shown = shownTracks.get(listNode);
   if (!shown || shown.tracks.length === 0) return;
@@ -570,7 +570,11 @@ async function playShown(listNode: string, index: number, shuffle: boolean): Pro
     playTrack(queue[0], queue);
     return;
   }
-  const start = Math.min(Math.max(index, 0), shown.tracks.length - 1);
+  // The row names its song: the list may have changed since, or come from the car's service.
+  const named = trackId && shown.tracks[index]?.id !== trackId
+    ? shown.tracks.findIndex(track => track.id === trackId)
+    : -1;
+  const start = named >= 0 ? named : Math.min(Math.max(index, 0), shown.tracks.length - 1);
   const run = () => playTrack(shown.tracks[start], shown.tracks, true, false, start);
   if (shown.source) withQueueSource(shown.source, run);
   else run();
@@ -676,7 +680,7 @@ export async function carPlayPlay(id: string): Promise<void> {
   switch (kind) {
     case 'playall': await playShown(parts[0], 0, false); return;
     case 'shuffle': await playShown(parts[0], 0, true); return;
-    case 'track': await playShown(parts[0], Number(parts[1]), false); return;
+    case 'track': await playShown(parts[0], Number(parts[1]), false, parts[2]); return;
     case 'random': await playRandomMix(); return;
     case 'favplay': await playFavorites(); return;
     case 'luckymix': await buildAndPlayLuckyMix(); return;
