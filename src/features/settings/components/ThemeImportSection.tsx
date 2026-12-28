@@ -9,6 +9,8 @@ import { parseAssetRefs } from '@/lib/themes/themeAssets';
 import { installLocalAssets, type LocalAssetInput } from '@/lib/themes/themeAssetInstall';
 import { removeThemeAssets } from '@/lib/themes/themeAssetStorage';
 import { showToast } from '@/lib/dom/toast';
+import { localCopyOfPicked } from '@/lib/util/exportFile';
+import { IS_ANDROID } from '@/lib/util/platform';
 import ConfirmModal from '@/ui/ConfirmModal';
 
 interface PendingImport {
@@ -41,7 +43,9 @@ export function ThemeImportSection() {
       const picked = await open({
         multiple: false,
         directory: false,
-        filters: [{ name: 'Theme', extensions: ['zip'] }],
+        // Android filters by the media type the document's app claims, which for a .zip is not
+        // always the same; a wrong file is turned down by the import.
+        filters: IS_ANDROID ? undefined : [{ name: 'Theme', extensions: ['zip'] }],
       });
       if (typeof picked === 'string') selected = picked;
     } catch {
@@ -51,7 +55,7 @@ export function ThemeImportSection() {
 
     setImporting(true);
     try {
-      const res = await commands.importThemeZip(selected);
+      const res = await commands.importThemeZip(await localCopyOfPicked(selected));
       if (res.status === 'error') throw new Error(res.error);
       const files = res.data;
       const result = validateThemePackage(files.manifest, files.css);

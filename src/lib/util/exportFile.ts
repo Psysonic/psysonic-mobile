@@ -94,9 +94,11 @@ function androidCopy(
  * A picked file as a path the app's own code can open. Android's picker hands out
  * `content://` addresses, which the Rust side cannot read as files: the file is
  * copied into the app's cache first, under the document's own name (backup kinds are
- * told apart by their extension). Any other path is returned as it is.
+ * told apart by their extension). The iOS picker already leaves a copy in the app, but
+ * names it as a `file://` URL. Any other path is returned as it is.
  */
 export async function localCopyOfPicked(picked: string): Promise<string> {
+  if (IS_MOBILE_SHELL && picked.startsWith('file://')) return decodeURIComponent(new URL(picked).pathname);
   if (!IS_ANDROID || !picked.startsWith('content://')) return picked;
   return androidCopy(files => files.copyIn, picked, await appCacheDir());
 }
