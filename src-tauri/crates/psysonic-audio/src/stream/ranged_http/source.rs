@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use symphonia::core::io::MediaSource;
 
 use super::range_task::ranged_write_http_range_with_progress;
+use super::retry::StreamRetry;
 use crate::engine::PlaybackHttpHeaders;
 use crate::stream::{RADIO_YIELD_MS, TRACK_READ_TIMEOUT_SECS};
 
@@ -204,24 +205,32 @@ impl OnDemand {
         let me = Arc::clone(self);
         self.handle.spawn(async move {
             let end_inclusive = want_end.saturating_sub(1);
-            let progress_owner = Arc::clone(&me);
-            let _ = ranged_write_http_range_with_progress(
-                &me.http,
-                &me.url,
-                &me.buf,
-                request_start,
-                end_inclusive,
-                me.gen,
-                &me.gen_arc,
-                &me.http_headers,
-                move |written| {
-                    if written > 0 {
-                        progress_owner.record_filled(request_start, request_start + written as u64);
-                        progress_owner.progress.fetch_add(1, Ordering::SeqCst);
-                    }
-                },
-            )
-            .await;
+            // One address on the desktop; a phone may have left the network of the first.
+            let retry = StreamRetry::for_playback(&me.url, &me.http_headers);
+            for url in retry.urls() {
+                let progress_owner = Arc::clone(&me);
+                let fetched = ranged_write_http_range_with_progress(
+                    &me.http,
+                    url,
+                    &me.buf,
+                    request_start,
+                    end_inclusive,
+                    me.gen,
+                    &me.gen_arc,
+                    &me.http_headers,
+                    move |written| {
+                        if written > 0 {
+                            progress_owner
+                                .record_filled(request_start, request_start + written as u64);
+                            progress_owner.progress.fetch_add(1, Ordering::SeqCst);
+                        }
+                    },
+                )
+                .await;
+                if fetched.is_ok() || me.gen_arc.load(Ordering::SeqCst) != me.gen {
+                    break;
+                }
+            }
             // Drop the reservation either way so a failed fetch can be retried.
             me.plan
                 .lock()

@@ -72,6 +72,14 @@ impl PlaybackHttpHeaders {
         }
     }
 
+    /// `url` on the server's other addresses (home and public).
+    pub fn other_urls(&self, url: &str) -> Vec<String> {
+        self.registry
+            .as_ref()
+            .map(|registry| registry.other_urls(self.server_id.as_deref(), url))
+            .unwrap_or_default()
+    }
+
     pub fn apply(&self, url: &str, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         apply_playback_request_headers(
             self.registry.as_deref(),

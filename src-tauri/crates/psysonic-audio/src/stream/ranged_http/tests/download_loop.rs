@@ -5,7 +5,10 @@ use std::time::Duration;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::super::range_task::{ranged_http_download_loop, RangedHttpLoopOutcome};
+use super::super::range_task::{
+    ranged_http_download_loop, ranged_http_download_loop_with, RangedHttpLoopOutcome,
+};
+use super::super::retry::StreamRetry;
 use crate::engine::PlaybackHttpHeaders;
 
 /// Build the loop's working set (buf, downloaded_to, gen_arc) for the given
@@ -345,4 +348,137 @@ async fn loop_yields_while_priority_range_fetch_is_active() {
         2,
         "yielding must drop the active response and reconnect afterwards"
     );
+}
+
+/// Sends the start of the body, then drops the connection and stops listening.
+async fn breaking_server(total: usize, start: Vec<u8>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        drop(listener);
+        let mut request = [0u8; 1024];
+        let _ = socket.read(&mut request).await;
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n");
+        let _ = socket.write_all(head.as_bytes()).await;
+        let _ = socket.write_all(&start).await;
+        let _ = socket.flush().await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+    format!("http://{addr}/track")
+}
+
+/// Fails with 502 for the first `failures` requests, then serves the rest of the body.
+struct BackAfter {
+    body: Vec<u8>,
+    split: usize,
+    failures: usize,
+    total_header: usize,
+    seen: AtomicUsize,
+}
+
+impl Respond for BackAfter {
+    fn respond(&self, _req: &Request) -> ResponseTemplate {
+        if self.seen.fetch_add(1, Ordering::SeqCst) < self.failures {
+            return ResponseTemplate::new(502);
+        }
+        let range = format!(
+            "bytes {}-{}/{}",
+            self.split,
+            self.body.len() - 1,
+            self.total_header
+        );
+        ResponseTemplate::new(206)
+            .insert_header("content-range", range.as_str())
+            .set_body_bytes(self.body[self.split..].to_vec())
+    }
+}
+
+/// Runs a download whose first address breaks after 3000 bytes.
+async fn run_broken_download(
+    failures: usize,
+    total_header: usize,
+    waits: usize,
+) -> (usize, RangedHttpLoopOutcome, bool) {
+    let body: Vec<u8> = (0u8..200).cycle().take(8192).collect();
+    let home = breaking_server(body.len(), body[..3000].to_vec()).await;
+    let away = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/track"))
+        .and(header("range", "bytes=3000-"))
+        .respond_with(BackAfter {
+            body: body.clone(),
+            split: 3000,
+            failures,
+            total_header,
+            seen: AtomicUsize::new(0),
+        })
+        .mount(&away)
+        .await;
+    let client = reqwest::Client::new();
+    let initial = client.get(&home).send().await.unwrap();
+    let (buf, dl, gen_arc) = loop_state(body.len());
+    let retry = StreamRetry::patient(
+        vec![home, format!("{}/track", away.uri())],
+        vec![Duration::from_millis(5); waits],
+    );
+    let (downloaded, outcome) = ranged_http_download_loop_with(
+        client,
+        retry,
+        initial,
+        &buf,
+        &dl,
+        1,
+        &gen_arc,
+        &PlaybackHttpHeaders::default(),
+        |_, _| {},
+        None,
+        None,
+    )
+    .await;
+    let intact = *buf.lock().unwrap() == body;
+    (downloaded, outcome, intact)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_carries_on_over_the_other_address() {
+    let (downloaded, outcome, intact) = run_broken_download(0, 8192, 8).await;
+    assert_eq!(outcome, RangedHttpLoopOutcome::Completed);
+    assert_eq!(downloaded, 8192);
+    assert!(intact);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_outlasts_a_server_that_is_away_for_a_while() {
+    let (_, outcome, intact) = run_broken_download(3, 8192, 8).await;
+    assert_eq!(outcome, RangedHttpLoopOutcome::Completed);
+    assert!(intact);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_gives_up_after_its_attempts() {
+    let (downloaded, outcome, _) = run_broken_download(100, 8192, 4).await;
+    assert_eq!(outcome, RangedHttpLoopOutcome::Aborted);
+    assert_eq!(downloaded, 3000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_file_on_the_other_address_is_not_mixed_in() {
+    let (downloaded, outcome, _) = run_broken_download(0, 9000, 8).await;
+    assert_eq!(outcome, RangedHttpLoopOutcome::Aborted);
+    assert_eq!(downloaded, 3000);
+}
+
+/// These tests run on the desktop, so this is what the desktop gets.
+#[test]
+fn the_desktop_keeps_three_quick_attempts_on_one_address() {
+    let url = "http://192.168.0.10/rest/stream.view?id=1";
+    let mut retry = StreamRetry::for_playback(url, &PlaybackHttpHeaders::default());
+    assert!(!retry.patient);
+    assert_eq!(retry.max_reconnects(), 3);
+    assert_eq!(retry.wait_before(0), Duration::from_millis(200));
+    assert_eq!(retry.wait_before(2), Duration::from_millis(200));
+    retry.next_address();
+    assert_eq!(retry.url(), url);
 }

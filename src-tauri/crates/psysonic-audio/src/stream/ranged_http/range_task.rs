@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 
+use super::retry::StreamRetry;
 use crate::engine::PlaybackHttpHeaders;
-use crate::stream::TRACK_STREAM_MAX_RECONNECTS;
 
 const PRIORITY_SETTLE_MS: u64 = 25;
 
@@ -36,6 +36,40 @@ pub(super) async fn ranged_http_download_loop<F>(
     gen: u64,
     gen_arc: &Arc<AtomicU64>,
     http_headers: &PlaybackHttpHeaders,
+    on_partial: F,
+    playback_armed: Option<&AtomicBool>,
+    priority_fetches: Option<&AtomicUsize>,
+) -> (usize, RangedHttpLoopOutcome)
+where
+    F: FnMut(usize, usize),
+{
+    ranged_http_download_loop_with(
+        http_client,
+        StreamRetry::for_playback(url, http_headers),
+        initial_response,
+        buf,
+        downloaded_to,
+        gen,
+        gen_arc,
+        http_headers,
+        on_partial,
+        playback_armed,
+        priority_fetches,
+    )
+    .await
+}
+
+/// [`ranged_http_download_loop`] with its way to carry on after a break.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn ranged_http_download_loop_with<F>(
+    http_client: reqwest::Client,
+    mut retry: StreamRetry,
+    initial_response: reqwest::Response,
+    buf: &Arc<Mutex<Vec<u8>>>,
+    downloaded_to: &Arc<AtomicUsize>,
+    gen: u64,
+    gen_arc: &Arc<AtomicU64>,
+    http_headers: &PlaybackHttpHeaders,
     mut on_partial: F,
     playback_armed: Option<&AtomicBool>,
     priority_fetches: Option<&AtomicUsize>,
@@ -53,6 +87,11 @@ where
         let response = if let Some(r) = next_response.take() {
             r
         } else {
+            // The waits on a phone are long enough for a skip.
+            if retry.patient && gen_arc.load(Ordering::SeqCst) != gen {
+                return (downloaded, RangedHttpLoopOutcome::Superseded);
+            }
+            let url = retry.url();
             let mut req = http_client.get(url);
             if downloaded > 0 {
                 req = req.header(reqwest::header::RANGE, format!("bytes={downloaded}-"));
@@ -61,7 +100,7 @@ where
             match req.send().await {
                 Ok(r) => r,
                 Err(err) => {
-                    if reconnects >= TRACK_STREAM_MAX_RECONNECTS {
+                    if reconnects >= retry.max_reconnects() {
                         crate::app_eprintln!(
                             "[audio] ranged reconnect failed after {} attempts: {}",
                             reconnects,
@@ -69,17 +108,29 @@ where
                         );
                         return (downloaded, RangedHttpLoopOutcome::Aborted);
                     }
+                    tokio::time::sleep(retry.wait_before(reconnects)).await;
                     reconnects += 1;
-                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    retry.next_address();
                     continue 'outer;
                 }
             }
         };
+        if retry.is_passing_failure(response.status()) && reconnects < retry.max_reconnects() {
+            crate::app_eprintln!("[audio] ranged HTTP {}, trying again", response.status());
+            tokio::time::sleep(retry.wait_before(reconnects)).await;
+            reconnects += 1;
+            retry.next_address();
+            continue 'outer;
+        }
         if downloaded > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
             crate::app_eprintln!(
                 "[audio] ranged reconnect returned {}, expected 206",
                 response.status()
             );
+            return (downloaded, RangedHttpLoopOutcome::Aborted);
+        }
+        if downloaded > 0 && !retry.is_same_file(&response, total_size) {
+            crate::app_eprintln!("[audio] ranged reconnect found another file, stopping");
             return (downloaded, RangedHttpLoopOutcome::Aborted);
         }
         if downloaded == 0 && !response.status().is_success() {
@@ -124,7 +175,7 @@ where
             let chunk = match chunk {
                 Ok(c) => c,
                 Err(e) => {
-                    if reconnects >= TRACK_STREAM_MAX_RECONNECTS {
+                    if reconnects >= retry.max_reconnects() {
                         crate::app_eprintln!(
                             "[audio] ranged dl error after {} reconnects: {}",
                             reconnects,
@@ -136,9 +187,13 @@ where
                     crate::app_eprintln!(
                         "[audio] ranged dl error (attempt {}/{}): {} — reconnecting",
                         reconnects,
-                        TRACK_STREAM_MAX_RECONNECTS,
+                        retry.max_reconnects(),
                         e
                     );
+                    if retry.patient {
+                        tokio::time::sleep(retry.wait_before(reconnects - 1)).await;
+                    }
+                    retry.next_address();
                     next_response = None;
                     continue 'outer;
                 }

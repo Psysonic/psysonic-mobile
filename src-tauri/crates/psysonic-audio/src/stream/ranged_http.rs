@@ -8,6 +8,7 @@
 mod downloader;
 mod mp4_tail;
 mod range_task;
+mod retry;
 mod source;
 
 pub(crate) use downloader::ranged_download_task;
