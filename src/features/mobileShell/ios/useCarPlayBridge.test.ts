@@ -7,6 +7,7 @@ import { useCarPlayBridge } from './useCarPlayBridge';
 
 const content = vi.hoisted(() => ({
   carPlayList: vi.fn(async (node: string) => ({ sections: [{ items: [{ node: `${node}-row`, title: 'Row', browse: false }] }] })),
+  carPlayListFailed: () => ({ sections: [], emptyText: 'Server unreachable', failed: true }),
   carPlayPlay: vi.fn(async () => {}),
   carPlayCommand: vi.fn(),
   watchCarSongTabs: vi.fn(() => () => {}),
@@ -43,12 +44,31 @@ describe('useCarPlayBridge', () => {
     unmount();
   });
 
-  it('a failing list still answers, with an empty list', async () => {
+  it('a failing list still answers, with a text', async () => {
     content.carPlayList.mockRejectedValueOnce(new Error('offline'));
     const { unmount } = renderHook(() => useCarPlayBridge());
     await waitFor(() => expect(emitMock).toHaveBeenCalledWith('carplay:ready'));
     await act(async () => { emitTauriEvent('carplay:list', { requestId: 3, node: 'albums' }); });
-    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('carplay:list-result', { requestId: 3, sections: [] }));
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('carplay:list-result', {
+      requestId: 3, sections: [], failed: true, emptyText: expect.any(String),
+    }));
+    unmount();
+  });
+
+  it('a request sent again while its list loads is answered once', async () => {
+    let finish!: () => void;
+    content.carPlayList.mockImplementationOnce(node => new Promise(resolve => {
+      finish = () => resolve({ sections: [{ items: [{ node, title: 'Row', browse: false }] }] });
+    }));
+    const { unmount } = renderHook(() => useCarPlayBridge());
+    await waitFor(() => expect(emitMock).toHaveBeenCalledWith('carplay:ready'));
+    await act(async () => {
+      emitTauriEvent('carplay:list', { requestId: 5, node: 'albums' });
+      emitTauriEvent('carplay:list', { requestId: 5, node: 'albums' });
+    });
+    expect(content.carPlayList).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(emitMock.mock.calls.filter(([event]) => event === 'carplay:list-result')).toHaveLength(1);
     unmount();
   });
 

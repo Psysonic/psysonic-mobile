@@ -3,9 +3,11 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { usePlayerStore } from '@/features/playback';
 import { useAuthStore } from '@/store/authStore';
 import { useEqStore } from '@/store/eqStore';
+import { frontendDebugLog } from '@/lib/api/debugLog';
 import {
   carPlayCommand,
   carPlayList,
+  carPlayListFailed,
   carPlayPlay,
   carPlayState,
   watchCarSongTabs,
@@ -29,9 +31,20 @@ const sameState = (a: CarPlayState, b: CarPlayState) =>
   a.shuffle === b.shuffle && a.repeat === b.repeat && a.starred === b.starred && a.infinite === b.infinite && a.hasTrack === b.hasTrack
   && a.upNextTitle === b.upNextTitle && a.albumTitle === b.albumTitle;
 
+/** Requests being answered: the native side sends one again when its answer takes long. */
+const answering = new Set<number>();
+
 async function answerList({ requestId, node }: ListRequest): Promise<void> {
-  const list = await carPlayList(node).catch(() => ({ sections: [] }));
-  const { refreshCovers, ...sent } = list as Awaited<ReturnType<typeof carPlayList>>;
+  if (answering.has(requestId)) return;
+  answering.add(requestId);
+  const startedAt = performance.now();
+  const { refreshCovers, ...sent } = await carPlayList(node)
+    .catch(carPlayListFailed)
+    .finally(() => answering.delete(requestId));
+  frontendDebugLog('car', JSON.stringify({
+    step: 'list', node, ms: Math.round(performance.now() - startedAt), failed: !!sent.failed,
+    rows: sent.sections.reduce((sum, section) => sum + section.items.length, 0),
+  }));
   await emit('carplay:list-result', { requestId, ...sent });
   if (!refreshCovers) return;
   await refreshCovers(images => { void emit('carplay:list-images', { requestId, images }); }).catch(() => {});

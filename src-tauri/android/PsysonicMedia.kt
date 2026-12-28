@@ -238,14 +238,15 @@ object PsysonicMedia {
 
   // ── Android Auto lists: asked of the web view (androidAuto.ts), answered by carListResult.
   private var nextCarRequest = 1
-  private val carRequests = HashMap<Int, Pair<String, (List<MediaBrowserCompat.MediaItem>) -> Unit>>()
-  /** Requests answered empty after the timeout, by id: a late answer refreshes their list. */
+  private val carRequests = HashMap<Int, Pair<String, (List<MediaBrowserCompat.MediaItem>?) -> Unit>>()
+  /** Requests answered without the web view after the timeout, by id: a late answer refreshes their list. */
   private val lateCarRequests = HashMap<Int, String>()
   /** When a late answer last refreshed a list: a list that is always slow must not loop. */
   private val lateRefreshedAt = HashMap<String, Long>()
 
-  fun requestCarList(node: String, reply: (List<MediaBrowserCompat.MediaItem>) -> Unit) {
-    val view = webView ?: return reply(emptyList())
+  /** The list behind `node`, from the web view or the copy; null when neither has it. */
+  fun requestCarList(node: String, reply: (List<MediaBrowserCompat.MediaItem>?) -> Unit) {
+    val view = webView ?: return copiedCarItems(appContext, node, reply)
     val id = nextCarRequest++
     android.util.Log.i("PsysonicAuto", "list $node requested")
     carRequests[id] = node to reply
@@ -253,14 +254,14 @@ object PsysonicMedia {
       "window.__psyAutoList && window.__psyAutoList($id, ${JSONObject.quote(node)})",
       null,
     )
-    // No answer (web view busy or gone): an empty list beats a car screen that spins. Right
+    // No answer (web view busy or gone): the copy's list beats a car screen that spins. Right
     // after a start the library can be busy for longer (the Start tab stayed empty, car test
     // 21.10.): when the answer still comes, the car is told to ask again.
     main.postDelayed({
       carRequests.remove(id)?.let { (late, reply) ->
-        android.util.Log.w("PsysonicAuto", "list $late: no answer after 10 s, sent empty")
+        android.util.Log.w("PsysonicAuto", "list $late: no answer after 10 s, sending the copy's")
         lateCarRequests[id] = late
-        reply(emptyList())
+        copiedCarItems(appContext, late, reply)
       }
     }, 10_000)
   }
@@ -290,15 +291,38 @@ object PsysonicMedia {
     }
   }
 
+  /**
+   * The list behind `node` from the copy the app left, or for the tabs from the last run; null
+   * when there is neither. Reading the copy takes a moment too, so it happens off the main
+   * thread like the covers; `reply` runs on the main thread.
+   */
+  fun copiedCarItems(ctx: Context?, node: String, reply: (List<MediaBrowserCompat.MediaItem>?) -> Unit) {
+    carIconThread.execute {
+      val items = runCatching {
+        ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems)
+          ?: (if (node == PsysonicAutoService.ROOT) cachedCarTabsJson() else null)
+            ?.let(::carItems)?.takeIf { it.isNotEmpty() }
+      }.getOrNull()
+      main.post { reply(items) }
+    }
+  }
+
   private fun carListResult(id: Int, json: String) {
     val (node, reply) = carRequests.remove(id) ?: run {
       lateCarRequests.remove(id)?.let { late ->
         val now = SystemClock.elapsedRealtime()
-        if (now - (lateRefreshedAt[late] ?: 0L) > 60_000) {
+        if (lateRefreshedAt[late]?.let { now - it > 60_000 } != false) {
           android.util.Log.i("PsysonicAuto", "list $late: late answer, asking the car to reload")
           lateRefreshedAt[late] = now
           PsysonicAutoService.listsChanged(listOf(late))
         }
+      }
+      return
+    }
+    // The web view could not load the list: the copy's goes first, if it has rows.
+    if (JSONObject(json).optBoolean("failed")) {
+      copiedCarItems(appContext, node) { copied ->
+        if (copied.isNullOrEmpty()) carItemsAsync(json, reply) else reply(copied)
       }
       return
     }

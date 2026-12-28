@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubsonicSong } from '@/lib/api/subsonicTypes';
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +22,11 @@ const mocks = vi.hoisted(() => ({
   toggleRepeat: vi.fn(),
   player: {} as Record<string, unknown>,
   playlists: [] as Array<Record<string, unknown>>,
+  serverUp: true,
+}));
+
+vi.mock('@/lib/network/subsonicNetworkGuard', async importOriginal => ({
+  ...(await importOriginal<object>()), shouldAttemptSubsonicForServer: () => mocks.serverUp,
 }));
 
 vi.mock('@/features/playback', () => ({
@@ -32,6 +37,7 @@ vi.mock('@/features/playback', () => ({
       toggleRepeat: mocks.toggleRepeat,
       ...mocks.player,
     }),
+    subscribe: () => () => {},
     setState: vi.fn(),
   },
   queueSongStar: mocks.queueSongStar,
@@ -86,7 +92,7 @@ vi.mock('@/store/authStore', () => ({
 vi.mock('./carplayCovers', () => ({ attachCarPlayCovers: vi.fn(async () => null) }));
 vi.mock('@/store/mediaResolver', async importOriginal => ({ ...(await importOriginal<object>()), resolveAlbum: mocks.resolveAlbum }));
 
-import { carPlayCommand, carPlayList, carPlayPlay, carPlayState, _resetCarPlayContentForTest } from './carplayContent';
+import { carPlayCommand, carPlayList, carPlayPlay, carPlayState, watchCarSongTabs, _resetCarPlayContentForTest } from './carplayContent';
 import { buildTracksForOfflineCard, hydrateOfflineLibraryCards } from '@/features/offline';
 
 const song = (id: string): SubsonicSong => ({
@@ -99,6 +105,7 @@ describe('carplayContent', () => {
     _resetCarPlayContentForTest();
     mocks.player = {};
     mocks.playlists = [];
+    mocks.serverUp = true;
     mocks.luckyAvailable = false;
     mocks.starredSongs = [];
     mocks.starredAlbums = [];
@@ -304,6 +311,7 @@ describe('carplayContent', () => {
   });
 
   it('an unknown or stale row plays nothing', async () => {
+    mocks.resolveAlbum.mockResolvedValueOnce(null);
     await carPlayPlay('track|album%7Csrv%7Cgone|0');
     await carPlayPlay('nonsense');
     expect(mocks.playTrack).not.toHaveBeenCalled();
@@ -367,5 +375,74 @@ describe('carplayContent', () => {
     await carPlayPlay(rowA2);
     expect(vi.mocked(buildTracksForOfflineCard).mock.calls[0][0].pinSource.sourceId).toBe('a2');
     expect(mocks.playTrack.mock.calls[0][0].id).toBe('a2');
+  });
+
+  it('a tapped song plays although this web view never listed its album', async () => {
+    mocks.resolveAlbum.mockResolvedValue({ album: {}, songs: [song('t1'), song('t2')] });
+    await carPlayPlay('track|album%7Csrv%7Cal1|1');
+    expect(mocks.playTrack.mock.calls[0][0].id).toBe('t2');
+  });
+
+  it('a tapped station plays although this web view never listed the stations', async () => {
+    const playRadio = vi.fn();
+    mocks.player = { playRadio };
+    mocks.getInternetRadioStationsForServer.mockResolvedValueOnce([{ id: 'r1', name: 'Jazz', streamUrl: 'https://x' }]);
+    await carPlayPlay('radio|3|r1');
+    expect(playRadio).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+  });
+
+  it.each(['radio', 'playlists', 'feed|frequent'])('%s says so when the server cannot be reached', async node => {
+    mocks.serverUp = false;
+    mocks.getInternetRadioStationsForServer.mockRejectedValueOnce(new Error('Subsonic unavailable'));
+    const list = await carPlayList(node);
+    expect(list).toMatchObject({ sections: [], failed: true });
+    expect(list.emptyText).toBeTruthy();
+  });
+
+  describe('start with a slow server', () => {
+    const album = { id: 'al1', name: 'Record', artist: 'Band', artistId: 'ar1', songCount: 2, duration: 400, serverId: 'srv' };
+    const shelves = (list: { sections: Array<{ more?: string }> }) => list.sections.flatMap(section => section.more ?? []);
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mocks.loadHomeChronologicalFeed.mockResolvedValue({ status: 'success', hasMore: false, durationMs: 1, albums: [album] });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('shows the shelves it has after a few seconds and reports the late one', async () => {
+      let finish!: (albums: unknown[]) => void;
+      mocks.getAlbumListForServer.mockImplementation(async (...args: unknown[]) => (
+        args[1] === 'frequent' ? new Promise<unknown[]>(resolve => { finish = resolve; }) : []));
+      const changed = vi.fn();
+      const off = watchCarSongTabs(changed);
+      const pending = carPlayList('home');
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(shelves(await pending)).toEqual(['feed|recentlyPlayed', 'feed|newest']);
+      finish([album]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(changed).toHaveBeenCalledExactlyOnceWith(['home']);
+      expect(shelves(await carPlayList('home'))).toContain('feed|frequent');
+      off();
+    });
+
+    it('keeps its shelves for some minutes instead of asking the server for every song', async () => {
+      mocks.getAlbumListForServer.mockResolvedValue([album]);
+      await carPlayList('home');
+      const asked = mocks.getAlbumListForServer.mock.calls.length;
+      await carPlayList('home');
+      expect(mocks.getAlbumListForServer).toHaveBeenCalledTimes(asked);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await carPlayList('home');
+      expect(mocks.getAlbumListForServer.mock.calls.length).toBeGreaterThan(asked);
+    });
+
+    it('keeps an old shelf while the server is away', async () => {
+      mocks.getAlbumListForServer.mockResolvedValue([album]);
+      await carPlayList('home');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      mocks.serverUp = false;
+      mocks.getAlbumListForServer.mockResolvedValue([]);
+      expect(shelves(await carPlayList('home'))).toContain('feed|frequent');
+    });
   });
 });

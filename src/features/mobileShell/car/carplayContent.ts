@@ -45,37 +45,12 @@ import { useLibraryIndexStore } from '@/store/libraryIndexStore';
 import { useLocalPlaybackStore } from '@/store/localPlaybackStore';
 import { ownedOverrideValue } from '@/lib/util/ownedEntityKey';
 import { resolveServerIdForIndexKey } from '@/lib/server/serverLookup';
-import { attachCarPlayCovers, type CarPlayCoverRefresh, type CarPlayCoverSource } from './carplayCovers';
-
-/** Symbol a row shows when it has no cover; each car maps it to its own image. */
-export type CarPlayIcon =
-  | 'home' | 'library' | 'playlists' | 'lucky' | 'shuffle' | 'resume' | 'heart' | 'download' | 'radio';
-
-/** One row in a CarPlay list: `browse` rows open `node`, the others play it. */
-export interface CarPlayItem {
-  node: string;
-  title: string;
-  subtitle?: string;
-  browse: boolean;
-  /** Absolute path of the row's cover on disk. */
-  image?: string;
-  cover?: CarPlayCoverSource;
-  icon?: CarPlayIcon;
-}
-
-export interface CarPlaySection {
-  header?: string;
-  items: CarPlayItem[];
-  /** A row of covers under `header`; tapping the header opens this node, the full list. */
-  more?: string;
-}
-
-export interface CarPlayList {
-  sections: CarPlaySection[];
-  emptyText?: string;
-  /** Downloads covers that were not on disk yet; not sent to native. */
-  refreshCovers?: CarPlayCoverRefresh;
-}
+import { shouldAttemptSubsonicForServer } from '@/lib/network/subsonicNetworkGuard';
+import { onActiveServerBecameReachable } from '@/lib/network/activeServerReachability';
+import { answerCarList, onCarListsChanged, reportCarListChanged, reportFailedCarLists, _resetCarListAnswersForTest } from './carListAnswers';
+import { carShelf, _resetCarShelvesForTest } from './carShelves';
+import { attachCarPlayCovers } from './carplayCovers';
+import type { CarPlayItem, CarPlayList, CarPlaySection } from './carListTypes';
 
 /** What the now-playing buttons show. */
 export interface CarPlayState {
@@ -88,6 +63,8 @@ export interface CarPlayState {
   /** Titles of the lists behind the up-next and album/artist buttons. */
   upNextTitle: string;
   albumTitle: string;
+  /** What a list says that gets no answer at all (the web layer is stuck or gone). */
+  noAnswerText: string;
 }
 
 /** CarPlay cuts long lists anyway; this keeps the requests small. */
@@ -129,6 +106,11 @@ function browseServerId(): string | null {
   return scope.anchorServerId ?? useAuthStore.getState().activeServerId ?? null;
 }
 
+/** Names the server and libraries the lists come from. */
+function browseScopeKey(): string {
+  return JSON.stringify([browseServerId(), getLibraryBrowseScope().pairs]);
+}
+
 function indexEnabled(serverId: string): boolean {
   return useLibraryIndexStore.getState().isIndexEnabled(serverId);
 }
@@ -166,6 +148,14 @@ function trackListRows(listNode: string, tracks: Track[], source?: QueueSource):
 }
 
 const empty = (): CarPlayList => ({ sections: [], emptyText: t('deviceSync.browserEmpty') });
+
+/** The answer for a list that could not be loaded (or not in time). */
+export const carPlayListFailed = (): CarPlayList => ({ sections: [], emptyText: t('shared.serverUnreachable'), failed: true });
+
+/** An empty result without the server says nothing about the library: the list failed. */
+function requireServer(serverId: string): void {
+  if (!shouldAttemptSubsonicForServer(serverId)) throw new Error('server unreachable');
+}
 
 /** The album lists behind the Start tab's cover rows. */
 type AlbumFeed = 'recentlyPlayed' | 'frequent' | 'newest' | 'random' | 'starred';
@@ -206,7 +196,9 @@ async function feedAlbums(serverId: string, feed: AlbumFeed, size: number): Prom
   }
   const type = feed === 'recentlyPlayed' ? 'recent' : feed;
   const libraryIds = browseScopeLibraryIdsForServer(getLibraryBrowseScope().pairs, serverId);
-  return getAlbumListForServer(serverId, type, size, 0, {}, 15000, libraryIds).catch(() => []);
+  const albums = await getAlbumListForServer(serverId, type, size, 0, {}, 15000, libraryIds);
+  if (albums.length === 0) requireServer(serverId);
+  return albums;
 }
 
 /** The playing (or paused) queue's song: a tap carries on with it. */
@@ -245,7 +237,10 @@ async function homeList(): Promise<CarPlayList> {
     ],
   });
   if (!serverId) return { sections };
-  const rows = await Promise.all(ALBUM_FEEDS.map(({ feed }) => feedAlbums(serverId, feed, COVER_ROW_SIZE).catch(() => [])));
+  const scope = browseScopeKey();
+  const rows = await Promise.all(ALBUM_FEEDS.map(({ feed }) => carShelf(
+    `${scope} ${feed}`, node('home'), () => feedAlbums(serverId, feed, COVER_ROW_SIZE),
+  )));
   ALBUM_FEEDS.forEach(({ feed, title }, index) => {
     if (rows[index].length === 0) return;
     sections.push({ header: title(), items: albumRows(rows[index], serverId), more: node('feed', feed) });
@@ -287,12 +282,12 @@ function mixList(): CarPlayList {
 export async function carPlayRecentlyPlayedRows(size: number): Promise<CarPlayItem[]> {
   const serverId = browseServerId();
   if (!serverId) return [];
-  return albumRows(await feedAlbums(serverId, 'recentlyPlayed', size), serverId);
+  return albumRows(await feedAlbums(serverId, 'recentlyPlayed', size).catch(() => []), serverId);
 }
 
 async function radioList(): Promise<CarPlayList> {
   const serverId = browseServerId();
-  const stations = serverId ? await getInternetRadioStationsForServer(serverId).catch(() => []) : [];
+  const stations = serverId ? await getInternetRadioStationsForServer(serverId) : [];
   shownStations = stations.slice(0, LIST_LIMIT);
   if (shownStations.length === 0) return empty();
   return {
@@ -314,7 +309,11 @@ async function playlistsList(): Promise<CarPlayList> {
   const store = usePlaylistStore.getState();
   if (store.playlists.length === 0) await store.fetchPlaylists();
   const playlists = usePlaylistStore.getState().playlists;
-  if (playlists.length === 0) return empty();
+  if (playlists.length === 0) {
+    const serverId = browseServerId();
+    if (serverId) requireServer(serverId);
+    return empty();
+  }
   return {
     sections: [{
       items: playlists.slice(0, LIST_LIMIT).map(playlist => ({
@@ -514,9 +513,20 @@ function tabsList(): CarPlayList {
   };
 }
 
-/** Answers CarPlay's request for the list behind `id`; covers on disk are attached. */
+/** Lists of the library: the last one shown may stand in for one that cannot be loaded. */
+const LIBRARY_LISTS = new Set([
+  'playlists', 'downloads', 'feed', 'radio', 'artists', 'albums', 'genres', 'favorites', 'artist', 'album', 'playlist', 'genre',
+]);
+
+/** Answers the car's request for the list behind `id`, always and in time; covers on disk are attached. */
 export async function carPlayList(id: string): Promise<CarPlayList> {
-  const list = await listFor(id);
+  const list = await answerCarList({
+    node: id,
+    scope: browseScopeKey(),
+    keep: LIBRARY_LISTS.has(parseNode(id)[0]),
+    load: () => listFor(id),
+    failed: carPlayListFailed,
+  });
   const refreshCovers = await attachCarPlayCovers(list.sections).catch(() => null);
   return refreshCovers ? { ...list, refreshCovers } : list;
 }
@@ -546,7 +556,12 @@ async function listFor(id: string): Promise<CarPlayList> {
   }
 }
 
-function playShown(listNode: string, index: number, shuffle: boolean): void {
+/**
+ * Plays a row of `listNode`. The car can show a list this web view never built (it was built
+ * before a restart, or comes from the copy the car keeps): it is loaded first.
+ */
+async function playShown(listNode: string, index: number, shuffle: boolean): Promise<void> {
+  if (!shownTracks.get(listNode)?.tracks.length) await listFor(listNode);
   const shown = shownTracks.get(listNode);
   if (!shown || shown.tracks.length === 0) return;
   const { playTrack } = usePlayerStore.getState();
@@ -634,7 +649,8 @@ function resumePlayback(): void {
   if (player.currentTrack && !player.isPlaying) player.resume();
 }
 
-function playStation(index: number, stationId?: string): void {
+async function playStation(index: number, stationId?: string): Promise<void> {
+  if (shownStations.length === 0) await radioList();
   const listed = shownStations[index];
   const station = !stationId || listed?.id === stationId
     ? listed
@@ -656,14 +672,15 @@ export function carPlayShownStation(index: number): InternetRadioStation | undef
 export async function carPlayPlay(id: string): Promise<void> {
   const [kind, parts] = parseNode(id);
   switch (kind) {
-    case 'playall': playShown(parts[0], 0, false); return;
-    case 'shuffle': playShown(parts[0], 0, true); return;
-    case 'track': playShown(parts[0], Number(parts[1]), false); return;
+    case 'playall': await playShown(parts[0], 0, false); return;
+    case 'shuffle': await playShown(parts[0], 0, true); return;
+    case 'track': await playShown(parts[0], Number(parts[1]), false); return;
     case 'random': await playRandomMix(); return;
     case 'favplay': await playFavorites(); return;
     case 'luckymix': await buildAndPlayLuckyMix(); return;
     case 'resume': resumePlayback(); return;
-    case 'radio': playStation(Number(parts[0]), parts[1]); return;
+    case 'radio': await playStation(Number(parts[0]), parts[1]); return;
+    case 'retry': reportCarListChanged(parts[0]); return;
     case 'offline': await playOfflineCard(Number(parts[0]), parts[1]); return;
     case 'queueat': playQueueItem(Number(parts[0]), parts[1], parts[2]); return;
     default: return;
@@ -673,7 +690,7 @@ export async function carPlayPlay(id: string): Promise<void> {
 /** Loads the track list behind `listNode` (an album row) and plays it from the start. */
 export async function carPlayPlayList(listNode: string): Promise<void> {
   await listFor(listNode);
-  playShown(listNode, 0, false);
+  await playShown(listNode, 0, false);
 }
 
 /**
@@ -705,8 +722,13 @@ const songTabsKey = () => {
   return [currentTrack?.id, currentTrack?.genre, currentRadio?.id].join('|');
 };
 
+/** The row that stands for a list that failed where the car cannot show a text; a tap asks again. */
+export const carRetryNode = (listNode: string) => node('retry', listNode);
+
 /**
- * Calls `refresh` with `CAR_SONG_TABS` when the playing song changes. A car keeps a tab's
+ * Calls `refresh` with the lists the car should ask for again: `CAR_SONG_TABS` when the playing
+ * song changes, lists that became ready after their answer, and failed ones once the server is
+ * back. A car keeps a tab's
  * rows until told, so the Start tab built at a cold start, before the queue was back, had
  * no resume row and no genre (car test 21.10.).
  */
@@ -720,8 +742,12 @@ export function watchCarSongTabs(refresh: (nodes: string[]) => void): () => void
     clearTimeout(timer);
     timer = setTimeout(() => refresh(CAR_SONG_TABS), SONG_TABS_DELAY);
   });
+  const offChanged = onCarListsChanged(refresh);
+  const offReachable = onActiveServerBecameReachable(reportFailedCarLists);
   return () => {
     off();
+    offChanged();
+    offReachable();
     clearTimeout(timer);
   };
 }
@@ -740,6 +766,7 @@ export function carPlayState(): CarPlayState {
     hasTrack: !!currentTrack,
     upNextTitle: t('queue.upNext'),
     albumTitle: currentTrack?.album ?? '',
+    noAnswerText: t('shared.serverUnreachable'),
   };
 }
 
@@ -783,4 +810,6 @@ export function _resetCarPlayContentForTest(): void {
   shownTracks.clear();
   shownOfflineCards = [];
   shownStations = [];
+  _resetCarListAnswersForTest();
+  _resetCarShelvesForTest();
 }

@@ -127,23 +127,16 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
       // of showing an empty screen.
       waiting += parentId
       // The copy the app left (androidAutoSnapshot.ts): its lists, played by PsysonicCarPlayer.
-      // Their covers are decoded off the main thread (`carItemsAsync`).
-      val snapshot = PsysonicCarSnapshot.list(this, parentId)
-      val json = snapshot ?: if (parentId == ROOT) PsysonicMedia.cachedCarTabsJson() else null
-      if (json == null) {
-        result.sendResult(mutableListOf(openOnPhoneItem()))
-        return
-      }
       result.detach()
-      PsysonicMedia.carItemsAsync(json) { items ->
-        // The copy's lists as they are; cached tabs only when there are some.
-        val rows = if (snapshot != null || items.isNotEmpty()) items else listOf(openOnPhoneItem())
-        result.sendResult(rows.toMutableList())
+      PsysonicMedia.copiedCarItems(this, parentId) { items ->
+        result.sendResult((items ?: listOf(openOnPhoneItem())).toMutableList())
       }
       return
     }
     result.detach()
-    PsysonicMedia.requestCarList(parentId) { items -> result.sendResult(items.toMutableList()) }
+    PsysonicMedia.requestCarList(parentId) { items ->
+      result.sendResult((items ?: listOf(openOnPhoneItem())).toMutableList())
+    }
   }
 
   private fun openOnPhoneItem(): MediaItem {

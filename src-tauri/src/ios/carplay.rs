@@ -133,6 +133,9 @@ struct NowPlayingState {
     infinite: bool,
     up_next_title: String,
     album_title: String,
+    /// The text of a list that gets no answer.
+    #[serde(default)]
+    no_answer_text: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -153,6 +156,9 @@ struct ImageUpdate {
 #[serde(rename_all = "camelCase")]
 struct ListResult {
     request_id: u64,
+    /// The web layer could not load the list; `empty_text` says why.
+    #[serde(default)]
+    failed: bool,
     #[serde(default)]
     sections: Vec<Section>,
     /// Shown when the list is empty (nothing downloaded, offline, …).
@@ -201,6 +207,7 @@ define_class!(
             let retained =
                 unsafe { Retained::retain(controller as *const AnyObject as *mut AnyObject) };
             INTERFACE_CONTROLLER.with(|slot| *slot.borrow_mut() = retained);
+            STACK_BUSY.with(|busy| busy.set(false));
             notify_car_connected();
             if let Some(app) = APP.get() {
                 // The web layer keeps the EQ out while a car is connected (eqStore `carActive`).
@@ -220,6 +227,9 @@ define_class!(
                 let _ = app.emit("carplay:connection", false);
             }
             INTERFACE_CONTROLLER.with(|slot| slot.borrow_mut().take());
+            // A screen change cut off by the disconnect may never report its end; the flag
+            // then swallowed every tap of the next drive.
+            STACK_BUSY.with(|busy| busy.set(false));
             CAR_AUDIO_STARTED.with(|started| started.set(false));
             PENDING.with(|pending| pending.borrow_mut().clear());
             SHOWN.with(|shown| shown.borrow_mut().clear());
@@ -310,7 +320,7 @@ pub(crate) fn listen(app: &AppHandle) {
         let Ok(request) = serde_json::from_str::<RefreshRequest>(event.payload()) else {
             return;
         };
-        let _ = refresh.run_on_main_thread(move || refresh_tabs(&request.nodes));
+        let _ = refresh.run_on_main_thread(move || refresh_lists(&request.nodes));
     });
     let state = app.clone();
     app.listen_any("carplay:state", move |event| {
@@ -328,6 +338,11 @@ pub(crate) fn listen(app: &AppHandle) {
     let ready = app.clone();
     app.listen_any("carplay:ready", move |_| {
         let _ = ready.run_on_main_thread(|| {
+            // Tabs already shown: the web layer was restarted during the drive. Its lists are
+            // new, so the car gets them anew.
+            let shown: Vec<String> =
+                TABS.with(|tabs| tabs.borrow().iter().map(|(node, _)| node.clone()).collect());
+            refresh_lists(&shown);
             resend_pending();
             // A car start connects before the web layer listens: tell it now.
             let connected = INTERFACE_CONTROLLER.with(|slot| slot.borrow().is_some());
@@ -361,18 +376,68 @@ fn notify_car_connected() {
 }
 
 fn resend_pending() {
-    let Some(app) = APP.get() else { return };
     PENDING.with(|pending| {
         for (request_id, (node, _)) in pending.borrow().iter() {
-            let _ = app.emit(
-                "carplay:list",
-                ListRequest {
-                    request_id: *request_id,
-                    node: node.clone(),
-                },
-            );
+            send_list_request(*request_id, node);
         }
     });
+}
+
+fn send_list_request(request_id: u64, node: &str) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit(
+            "carplay:list",
+            ListRequest {
+                request_id,
+                node: node.to_string(),
+            },
+        );
+    }
+}
+
+/// An unanswered request is sent once more after this (the event also wakes a web layer iOS
+/// put to sleep) and says so after `NO_ANSWER_AFTER`. The web layer itself answers within
+/// seven seconds, so this only speaks up when it does not run.
+const ASK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+const NO_ANSWER_AFTER: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Watches over a request until it is answered. It stays pending after the text: an answer
+/// that still comes fills the list.
+fn watch_request(app: &AppHandle, request_id: u64) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ASK_AGAIN_AFTER);
+        let _ = app.run_on_main_thread(move || {
+            let waiting = PENDING.with(|pending| {
+                pending
+                    .borrow()
+                    .get(&request_id)
+                    .map(|(node, _)| node.clone())
+            });
+            if let Some(node) = waiting {
+                crate::app_eprintln!("[carplay] no answer for {node} yet, asking again");
+                send_list_request(request_id, &node);
+            }
+        });
+        std::thread::sleep(NO_ANSWER_AFTER - ASK_AGAIN_AFTER);
+        let _ = app.run_on_main_thread(move || {
+            let waiting = PENDING.with(|pending| pending.borrow().get(&request_id).cloned());
+            if let Some((node, template)) = waiting {
+                crate::app_eprintln!("[carplay] no answer for {node}");
+                // SAFETY: main thread; templates in PENDING are live CPListTemplates.
+                unsafe { set_empty_text(&template, &no_answer_text()) };
+            }
+        });
+    });
+}
+
+fn no_answer_text() -> String {
+    let text = STATE.with(|state| state.borrow().no_answer_text.clone());
+    if text.is_empty() {
+        "Psysonic is not responding".to_string()
+    } else {
+        text
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -380,16 +445,26 @@ struct RefreshRequest {
     nodes: Vec<String>,
 }
 
-/// Refills the tabs showing `nodes`: CarPlay keeps a tab's rows until they are replaced, so
-/// the Start tab built before the queue was back never got its resume row (car test 21.10.).
-fn refresh_tabs(nodes: &[String]) {
-    let stale: Vec<(String, Retained<AnyObject>)> = TABS.with(|tabs| {
-        tabs.borrow()
-            .iter()
-            .filter(|(node, _)| nodes.contains(node))
-            .cloned()
-            .collect()
-    });
+/// Refills the tabs and opened lists showing `nodes`: CarPlay keeps a list's rows until they are
+/// replaced, so the Start tab built before the queue was back never got its resume row (car
+/// test 21.10.), and a list that was ready too late never appeared.
+fn refresh_lists(nodes: &[String]) {
+    // SAFETY: main thread, as every caller.
+    let live = unsafe { live_templates() };
+    let mut stale: Vec<(String, Retained<AnyObject>)> = Vec::new();
+    for lists in [&TABS, &OPENED] {
+        lists.with(|lists| {
+            stale.extend(
+                lists
+                    .borrow()
+                    .iter()
+                    .filter(|(node, list)| {
+                        nodes.contains(node) && live.iter().any(|live| same(live, list))
+                    })
+                    .cloned(),
+            );
+        });
+    }
     for (node, template) in stale {
         request_list(&node, template);
     }
@@ -409,14 +484,9 @@ fn request_list(node: &str, template: Retained<AnyObject>) {
         pending.retain(|_, (_, waiting)| !same(waiting, &template));
         pending.insert(request_id, (node.to_string(), template));
     });
+    send_list_request(request_id, node);
     if let Some(app) = APP.get() {
-        let _ = app.emit(
-            "carplay:list",
-            ListRequest {
-                request_id,
-                node: node.to_string(),
-            },
-        );
+        watch_request(app, request_id);
     }
 }
 
@@ -644,6 +714,10 @@ unsafe fn apply_result(result: ListResult) {
         show_tabs(&result);
         return;
     }
+    if result.failed && shows_rows(&template) {
+        crate::app_eprintln!("[carplay] {node} not loaded, keeping its rows");
+        return;
+    }
     let (sections, rows) = build_sections(&result.sections);
     let () = msg_send![&*template, updateSections: &*sections];
     // Covers still on their way belong to lists on screen: the tabs (requested first, so an
@@ -663,10 +737,19 @@ unsafe fn apply_result(result: ListResult) {
         .iter()
         .all(|section| section.items.is_empty())
     {
-        if let Some(text) = result.empty_text.as_deref() {
-            set_empty_text(&template, text);
-        }
+        let text = result.empty_text.clone().unwrap_or_else(no_answer_text);
+        set_empty_text(&template, &text);
     }
+}
+
+/// `template` is filled right now: a reload that failed must not empty it.
+fn shows_rows(template: &AnyObject) -> bool {
+    SHOWN.with(|shown| {
+        shown
+            .borrow()
+            .values()
+            .any(|(kept, sections)| same(kept, template) && !sections.is_empty())
+    })
 }
 
 /// The tab bar: one list per tab, each filled on its own.

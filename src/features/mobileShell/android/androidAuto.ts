@@ -5,7 +5,8 @@
  * ("Play … on Psysonic") go through the same matching as Siri (`mobileShell/car/siriPlay`).
  * The player's shuffle, repeat, favourite and infinite queue buttons work as in CarPlay.
  */
-import { carPlayCommand, carPlayList, carPlayPlay, carPlayState, watchCarSongTabs, type CarPlayList } from '@/features/mobileShell/car/carplayContent';
+import { carPlayCommand, carPlayList, carPlayListFailed, carPlayPlay, carPlayState, carRetryNode, watchCarSongTabs } from '@/features/mobileShell/car/carplayContent';
+import type { CarPlayList } from '@/features/mobileShell/car/carListTypes';
 import { usePlayerStore } from '@/features/playback';
 import { useAuthStore } from '@/store/authStore';
 import { playSiriRequest, type SiriPlayRequest } from '@/features/mobileShell/car/siriPlay';
@@ -84,7 +85,7 @@ export async function carListJson(node: string, { fetchCovers = true }: { fetchC
   const startedAt = performance.now();
   const list: CarPlayList = await carPlayList(node).catch((e: unknown) => {
     frontendDebugLog('car', JSON.stringify({ step: 'list', node, error: String(e) }));
-    return { sections: [] };
+    return carPlayListFailed();
   });
   if (!fetchCovers) list.refreshCovers = undefined;
   // The car gives up after 10 s (PsysonicMedia.requestCarList): how long each list takes.
@@ -101,6 +102,12 @@ export async function carListJson(node: string, { fetchCovers = true }: { fetchC
     void list.refreshCovers(updates => { if (updates.length > 0) reported = true; })
       .catch(() => {})
       .then(() => { if (reported) host()?.carListsChanged?.(JSON.stringify([node])); });
+  }
+  if (list.failed) {
+    // The native side shows the list of its saved copy instead, if it has one. Android Auto has
+    // no text for an empty list, so without a copy a row says why; a tap asks again.
+    const row = { node: carRetryNode(node), title: list.emptyText ?? '', subtitle: '', browse: false, image: '' };
+    return JSON.stringify({ failed: true, sections: [{ header: '', grid: false, items: [row] }] });
   }
   return JSON.stringify({
     sections: list.sections.map(section => ({

@@ -62,7 +62,7 @@ export interface CarSnapshotTrack {
 
 interface CarListRow { node: string; title: string; subtitle: string; browse: boolean; image: string }
 interface CarListSection { header: string; grid: boolean; items: CarListRow[] }
-interface CarListPayload { sections: CarListSection[] }
+interface CarListPayload { sections: CarListSection[]; failed?: boolean }
 
 export interface CarSnapshot {
   v: 1;
@@ -172,6 +172,8 @@ export async function buildCarSnapshot(): Promise<CarSnapshot> {
     const node = queue.shift()!;
     // Covers on disk only: no downloads while the app goes to the background (mobile data).
     const list = JSON.parse(await carListJson(node, { fetchCovers: false })) as CarListPayload;
+    // Only a list that loaded belongs in the copy, not the row that says the server is away.
+    if (list.failed) continue;
     snapshot.lists[node] = list;
     for (const section of list.sections) {
       for (const row of section.items) {

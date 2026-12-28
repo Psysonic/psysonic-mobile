@@ -19,17 +19,9 @@ object PsysonicCarSnapshot {
   /** Writes leave the web view's JavaScript thread at once; a few MB take a moment. */
   private val writer = Executors.newSingleThreadExecutor()
 
-  @Volatile private var cached: JSONObject? = null
-  /** Counts written copies: a read that began before a write must not cache the old file. */
-  @Volatile private var written = 0
+  private val cached = PsysonicFileCache<JSONObject>()
 
-  fun saveSnapshot(ctx: Context, json: String) {
-    cached = null
-    write(ctx, SNAPSHOT_FILE, json) {
-      written++
-      cached = null
-    }
-  }
+  fun saveSnapshot(ctx: Context, json: String) = write(ctx, SNAPSHOT_FILE, json, cached::replaced)
 
   fun saveResume(ctx: Context, json: String) = write(ctx, RESUME_FILE, json) {}
 
@@ -50,15 +42,14 @@ object PsysonicCarSnapshot {
     if (file.exists()) JSONObject(file.readText()) else null
   }.getOrNull()
 
-  private fun snapshot(ctx: Context): JSONObject? {
-    cached?.let { return it }
-    val before = written
-    return read(ctx, SNAPSHOT_FILE)?.also { if (written == before) cached = it }
-  }
+  private fun snapshot(ctx: Context): JSONObject? = cached.get { read(ctx, SNAPSHOT_FILE) }
 
   fun exists(ctx: Context): Boolean = snapshot(ctx) != null
 
-  /** A list as the web view sent it (`carListJson`), for `PsysonicMedia.carItems`. */
+  /**
+   * A list as the web view sent it (`carListJson`), for `PsysonicMedia.carItems`. The first call
+   * reads and parses the whole copy (a few MB): not for the main thread.
+   */
   fun list(ctx: Context, node: String): String? =
     snapshot(ctx)?.optJSONObject("lists")?.optJSONObject(node)?.toString()
 

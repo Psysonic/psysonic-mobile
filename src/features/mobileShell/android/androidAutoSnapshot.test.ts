@@ -84,6 +84,17 @@ describe('buildCarSnapshot', () => {
   });
 });
 
+describe('buildCarSnapshot without the server', () => {
+  it('leaves out lists that failed, and the rows that open them', async () => {
+    lists.tabs = { sections: [{ header: '', grid: false, items: [row('home', true), row('playlists', true)] }] };
+    lists.home = { sections: [{ header: '', grid: false, items: [row('resume', false)] }] };
+    lists.playlists = { failed: true, sections: [{ header: '', grid: false, items: [row('retry|playlists', false)] }] };
+    const snapshot = await buildCarSnapshot();
+    expect(snapshot.lists.playlists).toBeUndefined();
+    expect(snapshot.lists.tabs.sections[0].items.map(item => item.node)).toEqual(['home']);
+  });
+});
+
 describe('buildCarResume', () => {
   it('carries each track\'s album cover, so the car shows covers when it resumes with the app closed', async () => {
     usePlayerStore.setState({
