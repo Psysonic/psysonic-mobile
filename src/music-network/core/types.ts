@@ -15,10 +15,13 @@ export type PresetId =
   | 'sonosphere'
   | 'rocksky'
   | 'listenbrainz'
+  | 'custom_listenbrainz'
   | 'maloja_compat'
   | 'maloja_native'
   | 'maloja_listenbrainz'
   | 'koito'
+  | 'earlog'
+  | 'playtrail'
   | 'custom_gnufm';
 
 /**
@@ -97,4 +100,26 @@ export interface RecentTrack {
   /** Unix timestamp (seconds), or null when currently playing. */
   timestamp: number | null;
   nowPlaying: boolean;
+}
+
+/** One entry of a listening history; `timestamp` in Unix seconds. */
+export interface ListenHistoryEntry {
+  name: string;
+  artist: string;
+  album: string;
+  timestamp: number;
+}
+
+/** Which part of a listening history: `page` counts from 1, newest entries first. */
+export interface ListenHistoryRequest {
+  /** Only entries before this time (Unix seconds). Keeps the pages in place while new ones are added. */
+  until: number;
+  page: number;
+  limit: number;
+}
+
+export interface ListenHistoryPage {
+  entries: ListenHistoryEntry[];
+  total: number;
+  totalPages: number;
 }

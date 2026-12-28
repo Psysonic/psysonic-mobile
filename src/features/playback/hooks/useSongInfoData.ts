@@ -8,6 +8,7 @@ import { ndGetSongPath } from '@/lib/api/navidromeAdmin';
 import { useAuthStore } from '@/store/authStore';
 import { useLibraryIndexStore } from '@/store/libraryIndexStore';
 import { libraryIsReady } from '@/lib/library/libraryReady';
+import { deriveOrderedLibraryBrowseServerIds } from '@/lib/library/libraryBrowseScope';
 import { parseTrackEnrichmentFacts, type ParsedTrackEnrichment } from '@/lib/library/trackEnrichment';
 import { parseChannelLayout } from '@/lib/media/channelLayout';
 import { sameQueueTrack } from '@/features/playback/utils/playback/queueIdentity';
@@ -33,6 +34,12 @@ export function useSongInfoData() {
   const matchesRequest = loadedSong?.requestedId === songInfoModal.songId
     && loadedSong?.requestedOwner === songInfoModal.serverId;
   const song = matchesRequest ? loadedSong?.song ?? null : null;
+  const modalOwner = matchesRequest ? loadedSong?.owner : null;
+  // Only worth a row when the library is read from more than one server.
+  const serverName = useAuthStore(state => {
+    if (!modalOwner || deriveOrderedLibraryBrowseServerIds(state).length < 2) return null;
+    return state.servers.find(server => server.id === modalOwner)?.name ?? null;
+  });
   const [enrichment, setEnrichment] = useState<ParsedTrackEnrichment | null>(null);
   const [loading, setLoading] = useState(false);
   // Absolute filesystem path resolved via Navidrome's native API in parallel
@@ -105,7 +112,6 @@ export function useSongInfoData() {
 
   // The speaker layout is only known for the track that is playing, and only shown
   // when the stream is the original file of exactly this song.
-  const modalOwner = matchesRequest ? loadedSong?.owner : null;
   const sourceChannelCount = songChannelCount(song);
   const songIsCurrent = !!song && !!currentTrack && !!modalOwner && !!currentTrack.serverId && sameQueueTrack(
     { id: song.id, serverId: modalOwner ?? undefined }, currentTrack,
@@ -124,6 +130,7 @@ export function useSongInfoData() {
 
   return {
     isOpen: songInfoModal.isOpen, close: closeSongInfo, song, enrichment, loading, absolutePath, channelLayout,
+    serverName,
   };
 }
 

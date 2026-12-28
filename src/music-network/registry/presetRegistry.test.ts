@@ -10,6 +10,8 @@ describe('built-in preset catalogue', () => {
     const ids = listPresets().map(p => p.manifest.presetId).sort();
     expect(ids).toEqual([
       'custom_gnufm',
+      'custom_listenbrainz',
+      'earlog',
       'koito',
       'lastfm',
       'librefm',
@@ -17,6 +19,7 @@ describe('built-in preset catalogue', () => {
       'maloja_compat',
       'maloja_listenbrainz',
       'maloja_native',
+      'playtrail',
       'rocksky',
       'sonosphere',
     ]);

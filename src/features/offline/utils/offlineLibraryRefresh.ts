@@ -1,23 +1,27 @@
-import type { OfflineLibraryCard } from './offlineLibraryHelpers';
-
-/**
- * Shows the Downloaded cards from the index first, then again after the disk
- * check. The disk check waits until no download is running; with the cards
- * behind it, the page showed only its spinner for as long as a download ran.
- *
- * `show` returns false once the page no longer wants the cards; nothing further
- * runs then. A failed disk check keeps the cards already shown.
- */
-export async function showCardsThenReconcile(
-  readCards: () => Promise<OfflineLibraryCard[]>,
-  reconcileWithDisk: () => Promise<unknown>,
-  show: (cards: OfflineLibraryCard[]) => boolean,
+/** Publish the indexed snapshot without waiting for exclusive disk maintenance. */
+export async function showCardsThenReconcile<T>(
+  readCards: () => Promise<T>,
+  reconcile: () => Promise<void>,
+  showCards: (cards: T) => void,
+  isCurrent: () => boolean,
 ): Promise<void> {
-  if (!show(await readCards())) return;
+  let published = false;
   try {
-    await reconcileWithDisk();
+    const first = await readCards();
+    if (!isCurrent()) return;
+    showCards(first);
+    published = true;
   } catch {
-    return;
+    // Reconciliation can repair the index even if the first read failed.
   }
-  show(await readCards());
+  if (!isCurrent()) return;
+  try {
+    await reconcile();
+    if (!isCurrent()) return;
+    const refreshed = await readCards();
+    if (isCurrent()) showCards(refreshed);
+  } catch (error) {
+    // Keep the usable indexed snapshot if the background refresh fails.
+    if (!published) throw error;
+  }
 }

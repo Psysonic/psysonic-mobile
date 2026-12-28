@@ -13,10 +13,13 @@ import { sonospherePreset } from '../wires/audioscrobbler/presets/sonosphere';
 import { rockskyPreset } from '../wires/audioscrobbler/presets/rocksky';
 import { customGnufmPreset } from '../wires/audioscrobbler/presets/customGnufm';
 import { malojaCompatPreset } from '../wires/audioscrobbler/presets/malojaCompat';
+import { customListenbrainzPreset } from '../wires/listenbrainz/presets/customListenbrainz';
 import { listenbrainzPreset } from '../wires/listenbrainz/presets/listenbrainz';
 import { malojaListenbrainzPreset } from '../wires/listenbrainz/presets/malojaListenbrainz';
 import { malojaNativePreset } from '../wires/maloja/presets/malojaNative';
 import { koitoPreset } from '../wires/listenbrainz/presets/koito';
+import { earlogPreset } from '../wires/listenbrainz/presets/earlog';
+import { playtrailPreset } from '../wires/listenbrainz/presets/playtrail';
 
 const PRESETS: readonly BuiltinPreset[] = [
   lastfmPreset,
@@ -24,11 +27,14 @@ const PRESETS: readonly BuiltinPreset[] = [
   sonospherePreset,
   rockskyPreset,
   customGnufmPreset,
+  customListenbrainzPreset,
   listenbrainzPreset,
   malojaNativePreset,
   malojaCompatPreset,
   malojaListenbrainzPreset,
   koitoPreset,
+  earlogPreset,
+  playtrailPreset,
 ];
 
 const byId = new Map<PresetId, BuiltinPreset>(

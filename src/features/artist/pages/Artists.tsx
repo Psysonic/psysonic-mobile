@@ -131,6 +131,7 @@ export default function Artists() {
     catalogHasMore,
     catalogLoadingMore,
     browseMode,
+    useIndexedSortKey,
     loadCatalogChunk,
     catalogLoadingRef,
   } = useArtistsBrowseCatalog({
@@ -146,7 +147,7 @@ export default function Artists() {
     ignoredArticles,
   });
 
-  const { textSearchArtists, textSearchLoading, effectiveFilter } = useBrowseArtistTextSearch(
+  const { textSearchArtists, textSearchLoading, effectiveFilter, textSearchUsesIndexedSortKey } = useBrowseArtistTextSearch(
     artistsSearchQuery,
     indexEnabled,
     serverId,
@@ -196,7 +197,10 @@ export default function Artists() {
 
   const {
     filtered, visible, hasMore, groups, letters, artistListFlatRows,
-  } = useArtistsFiltering({ artists, filter: effectiveFilter, letterFilter, starredOnly, visibleCount, viewMode, ignoredArticles });
+  } = useArtistsFiltering({
+    artists, filter: effectiveFilter, letterFilter, starredOnly, visibleCount, viewMode, ignoredArticles,
+    useIndexedSortKey: textSearchActive ? textSearchUsesIndexedSortKey : useIndexedSortKey,
+  });
 
   const pendingLetterMatch =
     browseMode === 'slice'

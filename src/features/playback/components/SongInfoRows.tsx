@@ -69,12 +69,14 @@ interface SongInfoRowsProps {
   absolutePath: string | null;
   /** Verified speaker layout of the playing original file (see `useSongInfoData`). */
   channelLayout?: ChannelLayout;
+  /** Server the track lives on; null when only one server is browsed. */
+  serverName: string | null;
   /** How Title / Artist / Album are copied. */
   copyGesture: 'dblclick' | 'click';
 }
 
 /** The table rows of the Song Info dialog, shared by the desktop modal and the touch sheet. */
-export default function SongInfoRows({ song, enrichment, absolutePath, channelLayout, copyGesture }: SongInfoRowsProps) {
+export default function SongInfoRows({ song, enrichment, absolutePath, channelLayout, serverName, copyGesture }: SongInfoRowsProps) {
   const { t } = useTranslation();
 
   const sourceChannelCount = songChannelCount(song);
@@ -119,6 +121,7 @@ export default function SongInfoRows({ song, enrichment, absolutePath, channelLa
       <CopyableFieldRow label={t('songInfo.songTitle')} text={song.title} gesture={copyGesture} />
       <CopyableFieldRow label={t('songInfo.artist')} text={song.artist} gesture={copyGesture} />
       <CopyableFieldRow label={t('songInfo.album')} text={song.album} gesture={copyGesture} />
+      <Row label={t('settings.serverName')} value={serverName} />
       {song.albumArtist && song.albumArtist !== song.artist && (
         <Row label={t('songInfo.albumArtist')} value={song.albumArtist} />
       )}

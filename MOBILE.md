@@ -127,11 +127,12 @@ when changing the files involved. Pure layout swaps (touch components, `DesktopO
 
 | What | Why | Where | Watch out |
 |---|---|---|---|
-| iOS activates its audio session and Android sets up its context before the engine opens output; iOS installs scene and Siri hooks between `build()` and `run()`. | Playback must survive the lock screen; AAudio needs the activity. | `src-tauri/src/lib.rs` | Keep the `build()…run()` split; do not open audio earlier in `run()`. |
+| iOS activates its audio session and Android sets up its context before the engine opens output; iOS installs scene and Siri hooks between `build()` and `run()`. | Playback must survive the lock screen; AAudio needs the activity. | `src-tauri/src/lib.rs` | Keep the `build()…run()` split (Linux has its own `run_return` branch from Psysonic `main`); do not open audio earlier in `run()`. |
 | Tray, window state, shortcuts, single instance, mini player and window APIs are `cfg(desktop)`; tray commands have mobile stubs. | They do not exist on phones; the frontend calls them unconditionally. | `src-tauri/src/lib.rs`, `src-tauri/src/lib_commands/sync/tray_mobile.rs`, `lib_commands/ui/mini.rs`, `lib_commands/app_api/integration.rs` | New plugins, tray commands or window calls need a gate (and a stub), or the mobile build breaks. |
 | Cover URLs for the iOS media controls are reduced to local file paths; no desktop notifications on iOS. | souvlaki's iOS backend aborts the app on remote URLs. | `src-tauri/src/lib_commands/app_api/integration.rs`, `src-tauri/Cargo.toml` | |
 | External links open through the `open_external_url` command. | The JS shell `open` spawns a process, which iOS forbids. | `src/lib/api/externalLink.ts` | Never import `open` from `@tauri-apps/plugin-shell` in the UI. |
 | Android reopens the audio output when the route is lost; `power_resume` is built for both phones. | Android Auto and Bluetooth disconnect AAudio and the car stayed silent. | `src-tauri/crates/psysonic-audio/src/output_lost.rs`, `engine/output_stream.rs`, `power_resume.rs` | |
+| Every music volume goes through `effective_track_volume`, which multiplies by `output_headroom()` instead of the plain `MASTER_HEADROOM`. | Music stays lowered for a navigation prompt even when the output reopens meanwhile. | `src-tauri/crates/psysonic-audio/src/helpers/gain.rs`, `mix_commands.rs` (`audio_set_duck`) | Psysonic `main` uses `MASTER_HEADROOM` in the same function; keep `output_headroom()` when merging. |
 
 ### Network and downloads
 
