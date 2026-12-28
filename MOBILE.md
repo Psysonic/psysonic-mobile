@@ -210,3 +210,9 @@ phone from a desktop backup. Check the touch side when adding one.
   them would conflict at each merge). The ones that publish or write are switched off in this
   repository's Actions settings (`gh workflow disable`); `ci-main`, `eslint`, `frontend-tests`
   and `rust-tests` stay on and test mobile `main`.
+- Car lists on the PC: `scripts/dev/car-simulator.js` puts a car screen beside the app in the
+  development window. It asks for lists as Android Auto does, with switches for a slow server, no
+  network and a restart of the web part. It is served by the dev server only and replaces no test
+  in the car. Use a throwaway server and an identifier of its own:
+  1. `PSY_CAR_SIM=1 PSY_MOBILE_SHELL=1 PSY_MOBILE_PLATFORM=android npx vite --port 1530 --strictPort`
+  2. `npx tauri dev --no-watch --config '{"identifier":"dev.psysonic.carsim","build":{"devUrl":"http://localhost:1530","beforeDevCommand":""}}'`
