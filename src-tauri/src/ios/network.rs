@@ -5,6 +5,8 @@
 //! The path monitor reports every change; it reaches the web layer as
 //! `ios-network:metered` (`true` / `false`). The first report can come before
 //! the web layer listens, so `ios-network:query` repeats the last one.
+//! `ios-network:changed` follows every later change, also between two metered or two
+//! unmetered networks: the server may then answer on its other address.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -58,8 +60,12 @@ pub(crate) fn observe(app: &AppHandle) {
                 && (nw_path_is_expensive(path) || nw_path_is_constrained(path))
         };
         let state = if metered { METERED } else { UNMETERED };
-        if LAST_STATE.swap(state, Ordering::SeqCst) != state {
+        let before = LAST_STATE.swap(state, Ordering::SeqCst);
+        if before != state {
             report(&update_app, state);
+        }
+        if before != UNKNOWN {
+            let _ = update_app.emit("ios-network:changed", ());
         }
     });
 
