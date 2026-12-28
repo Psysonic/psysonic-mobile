@@ -549,7 +549,7 @@ fn genre_album_counts_query(
     (sql, params)
 }
 
-pub(crate) fn genre_album_counts_for_server(
+pub fn genre_album_counts_for_server(
     store: &LibraryStore,
     server_id: &str,
     library_scopes: &[String],

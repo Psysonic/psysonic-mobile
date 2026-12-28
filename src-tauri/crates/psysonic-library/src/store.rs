@@ -68,6 +68,9 @@ pub struct LibraryStore {
     /// `swap_database_file` / `restore_database_backup` — fail fast instead of
     /// touching in-memory placeholder connections while the file is offline.
     swap_in_progress: AtomicBool,
+    /// Opened with `open_read_only`: whatever would first bring an index up to date reads what
+    /// is there instead.
+    read_only: bool,
     /// Zero permits ordinary writes. A non-zero generation rejects every writer
     /// except migration work explicitly scoped to the matching generation.
     migration_write_barrier: Arc<psysonic_core::migration_write_barrier::MigrationWriteBarrier>,

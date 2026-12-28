@@ -195,6 +195,9 @@ pub fn rebuild_cluster_keys(store: &LibraryStore, server_id: Option<&str>) -> Re
 /// - durable invalidations are pending for this server. Initial/resync ingestion
 ///   records a server invalidation; ordinary mutations record exact entities.
 pub fn ensure_cluster_keys_built(store: &LibraryStore, server_id: &str) -> Result<u64, String> {
+    if store.is_read_only() {
+        return Ok(0);
+    }
     let pending = match store.with_read_conn(|conn| Ok(pending_rebuild(conn, server_id)?.is_some()))
     {
         Ok(pending) => pending,

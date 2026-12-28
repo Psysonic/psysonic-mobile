@@ -23,6 +23,8 @@ const CANDIDATE_PAGE_SIZE: usize = 64;
 mod album;
 mod track;
 
+pub use album::album_name_cursor;
+
 #[cfg(test)]
 use track::{query_track_scope_candidates, track_identity_priorities};
 
