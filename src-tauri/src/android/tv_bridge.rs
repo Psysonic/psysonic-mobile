@@ -118,6 +118,8 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
                 overlap,       // crossfade_secs_override
                 outgoing_fade, // outgoing_fade_secs_override
                 None,          // manual_autodj_blend
+                None,          // album_gapless
+                None,          // prepare_album_gapless
                 app.clone(),
                 app.state::<AudioEngine>(),
             ))?;
@@ -144,6 +146,7 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
                 track_id,         // analysis_track_id
                 server_key,       // server_id
                 None,             // local_original_verified
+                None,             // album_gapless
                 app.clone(),
                 app.state::<AudioEngine>(),
             ))?;
