@@ -42,7 +42,7 @@ object TvText {
   private fun plural(key: String, n: Int): String {
     val category = runCatching { PluralRules.forLocale(Locale.forLanguageTag(lang)).select(n.toDouble()) }.getOrDefault("other")
     val text = texts["${key}_$category"] ?: texts["${key}_other"] ?: ""
-    return fill(text, "n" to n)
+    return fill(text, "n" to n, "count" to n)
   }
 
   /** Shown before the web side has sent anything: the device language decides. */
@@ -184,6 +184,25 @@ object TvText {
   val lastfmSignOutQuestion: String get() = s("lastfmSignOutQuestion")
   val lastfmFailed: String get() = s("lastfmFailed")
   val lastfmRetry: String get() = s("lastfmRetry")
+  val groupScrobbling: String get() = s("groupScrobbling")
+  val scrobbleHere: String get() = s("scrobbleHere")
+  val scrobbleHereNote: String get() = s("scrobbleHereNote")
+  val hubOutdated: String get() = s("hubOutdated")
+  val hubNoDataDir: String get() = s("hubNoDataDir")
+  fun hubRejected(n: Int): String = fill(s("hubRejected"), "n" to n)
+  fun owedPlays(n: Int): String = plural("owedPlays", n)
+  val takeOverTitle: String get() = s("takeOverTitle")
+  fun takeOverText(n: Int): String = plural("takeOverText", n)
+  val takeOver: String get() = s("takeOver")
+  val fromNowOn: String get() = s("fromNowOn")
+  val excludedTitle: String get() = s("excludedTitle")
+  val excludedEmpty: String get() = fill(s("excludedEmpty"), "label" to dontScrobble)
+  val excludedServer: String get() = s("excludedServer")
+  val excludedServerNote: String get() = s("excludedServerNote")
+  val dontScrobble: String get() = s("dontScrobble")
+  fun dontScrobbleDone(name: String): String = fill(s("dontScrobbleDone"), "name" to name)
+  val scrobbleAgain: String get() = s("scrobbleAgain")
+  fun scrobbleAgainDone(name: String): String = fill(s("scrobbleAgainDone"), "name" to name)
   val groupHub: String get() = s("groupHub")
   val hubOff: String get() = s("hubOff")
   val hubOn: String get() = s("hubOn")

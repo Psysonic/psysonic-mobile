@@ -41,11 +41,14 @@ export function tvPlayed(args: Args): boolean {
   const serverId = text(args.serverId);
   const startedAtMs = num(args.startedAtMs);
   if (!id || !serverId || startedAtMs <= 0 || isPrivateModeActive()) return false;
+  // The single artists, main artist first, where the server names them.
+  const artists = (Array.isArray(args.artists) ? args.artists : []).map(text).filter(Boolean).map(name => ({ name }));
   submitTrackScrobble({
     id,
     serverId,
     title: text(args.title),
     artist: text(args.artist),
+    ...(artists.length ? { artists } : {}),
     album: text(args.album),
     albumId: text(args.albumId),
     duration: num(args.duration),

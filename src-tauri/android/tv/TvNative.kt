@@ -120,7 +120,10 @@ private fun TvApp(activity: ComponentActivity, web: TvWeb) {
       // that does not answer), and a timeout around it waited for that. Waiting on a detached
       // save gives up after 3 s; the process goes either way.
       val save = CoroutineScope(Dispatchers.IO).async { runCatching { TvPlayer.saveQueueNow() } }
-      withTimeoutOrNull(QUIT_SAVE_WAIT_MS) { save.await() }
+      withTimeoutOrNull(QUIT_SAVE_WAIT_MS) {
+        TvPlayer.closeListen()
+        save.await()
+      }
       delay(400) // the resume point and the engine's pause on their way
       activity.finishAndRemoveTask()
       android.os.Process.killProcess(android.os.Process.myPid())

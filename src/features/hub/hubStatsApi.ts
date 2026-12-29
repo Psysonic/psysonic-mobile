@@ -1,4 +1,5 @@
 import type { PlaySessionOutboxRow } from '@/lib/api/library';
+import { IS_TV } from '@/lib/util/platform';
 import { toHubHttpUrl } from './hubAddress';
 
 /** The hub's listening statistics (docs/PROTOCOL.md "Listening statistics", in Psysonic/psysonic-hub). */
@@ -115,7 +116,7 @@ export const hubStatsSend = (
   device: { id: string; name: string },
   epoch: string,
   rows: PlaySessionOutboxRow[],
-) => ask(target, 'plays', { device: { ...device, kind: 'desktop' }, epoch, plays: rows.map(hubStatsPlay) });
+) => ask(target, 'plays', { device: { ...device, kind: IS_TV ? 'tv' : 'desktop' }, epoch, plays: rows.map(hubStatsPlay) });
 
 export type HubImportSource = 'lastfm' | 'navidrome';
 

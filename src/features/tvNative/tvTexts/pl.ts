@@ -160,6 +160,8 @@ export const pl = {
   lastfmSignOutQuestion: 'Odsłuchane utwory nie będą już wysyłane do Last.fm.',
   lastfmFailed: 'Last.fm nie odpowiada. Sprawdź połączenie telewizora z internetem.',
   lastfmRetry: 'Spróbuj ponownie',
+  groupScrobbling: 'Scrobblowanie',
+  excludedEmpty: 'Na stronie wykonawcy wybierz „{{label}}”.',
   hubWhereApps: 'Komputer lub telefon',
   hubWhereAppsPath: 'Ustawienia › Hub › Zaloguj telewizor',
   hubWhereWeb: 'Hub w przeglądarce',

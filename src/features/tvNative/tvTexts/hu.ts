@@ -160,6 +160,8 @@ export const hu = {
   lastfmSignOutQuestion: 'A meghallgatott számok többé nem kerülnek a Last.fm-re.',
   lastfmFailed: 'A Last.fm nem válaszol. Ellenőrizd a tévé internetkapcsolatát.',
   lastfmRetry: 'Újra',
+  groupScrobbling: 'Scrobble',
+  excludedEmpty: 'Egy előadó oldalán válaszd ezt: „{{label}}”.',
   hubWhereApps: 'Asztali gép vagy telefon',
   hubWhereAppsPath: 'Beállítások › Hub › Tévé bejelentkeztetése',
   hubWhereWeb: 'Hub web',

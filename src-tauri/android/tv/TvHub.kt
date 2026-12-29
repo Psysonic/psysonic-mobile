@@ -47,7 +47,7 @@ import java.net.URI
 import java.net.URL
 
 /** The hub as the web side reports it (`hubState`). The token never leaves the web side. */
-data class TvHubInfo(val signedIn: Boolean, val host: String, val deviceName: String, val status: String, val devices: Int)
+data class TvHubInfo(val signedIn: Boolean, val host: String, val deviceName: String, val status: String, val devices: Int, val scrobble: TvHubScrobble? = null)
 
 fun tvHubInfoOf(o: JSONObject?): TvHubInfo? = o?.let {
   TvHubInfo(
@@ -56,6 +56,7 @@ fun tvHubInfoOf(o: JSONObject?): TvHubInfo? = o?.let {
     deviceName = it.optString("deviceName"),
     status = it.optString("status"),
     devices = it.optInt("devices"),
+    scrobble = tvHubScrobbleOf(it.optJSONObject("scrobble")),
   )
 }
 

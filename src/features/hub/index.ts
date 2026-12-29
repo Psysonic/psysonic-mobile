@@ -2,6 +2,7 @@ export { useHubConnection } from './useHubConnection';
 export { useHubStatsAvailable, useHubStatsSync } from './useHubStatsSync';
 export { HubSettings } from './HubSettings';
 export { HubStatsCard } from './HubStatsCard';
+export { useHubStatsStore } from './hubStatsStore';
 export { useHubStore } from './hubStore';
 export { HubDevicePicker } from './HubDevicePicker';
 export { HubPlayOnList } from './HubPlayOnList';

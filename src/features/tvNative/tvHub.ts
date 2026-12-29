@@ -1,4 +1,5 @@
 import { toHubWsUrl, useHubStore } from '@/features/hub';
+import { tvHubScrobbleState } from './tvScrobble';
 
 type Args = Record<string, unknown>;
 
@@ -39,6 +40,7 @@ export function tvHubState() {
     deviceName: s.deviceName,
     status: s.status,
     devices: s.devices.length,
+    scrobble: tvHubScrobbleState(),
   };
 }
 

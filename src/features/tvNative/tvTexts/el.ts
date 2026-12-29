@@ -160,6 +160,8 @@ export const el = {
   lastfmSignOutQuestion: 'Τα κομμάτια που ακούτε δεν θα στέλνονται πλέον στο Last.fm.',
   lastfmFailed: 'Το Last.fm δεν απαντά. Ελέγξτε τη σύνδεση της τηλεόρασης στο διαδίκτυο.',
   lastfmRetry: 'Δοκιμή ξανά',
+  groupScrobbling: 'Σκρομπλάρισμα',
+  excludedEmpty: 'Επιλέξτε «{{label}}» στη σελίδα ενός καλλιτέχνη.',
   hubWhereApps: 'Υπολογιστής ή κινητό',
   hubWhereAppsPath: 'Ρυθμίσεις › Hub › Σύνδεση τηλεόρασης',
   hubWhereWeb: 'Hub στο web',

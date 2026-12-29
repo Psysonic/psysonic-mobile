@@ -160,6 +160,8 @@ export const ru = {
   lastfmSignOutQuestion: 'Прослушанные песни больше не будут отправляться в Last.fm.',
   lastfmFailed: 'Last.fm не отвечает. Проверьте подключение телевизора к интернету.',
   lastfmRetry: 'Повторить',
+  groupScrobbling: 'Скробблинг',
+  excludedEmpty: 'На странице исполнителя выберите «{{label}}».',
   hubWhereApps: 'Компьютер или телефон',
   hubWhereAppsPath: 'Настройки › Хаб › Подключить телевизор',
   hubWhereWeb: 'Веб-хаб',

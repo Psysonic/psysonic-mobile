@@ -160,6 +160,8 @@ export const ro = {
   lastfmSignOutQuestion: 'Piesele ascultate nu vor mai fi trimise la Last.fm.',
   lastfmFailed: 'Last.fm nu răspunde. Verifică conexiunea la internet a televizorului.',
   lastfmRetry: 'Încearcă din nou',
+  groupScrobbling: 'Scrobbling',
+  excludedEmpty: 'Pe pagina unui artist, alege „{{label}}”.',
   hubWhereApps: 'Desktop sau telefon',
   hubWhereAppsPath: 'Setări › Hub › Conectează un televizor',
   hubWhereWeb: 'Hub web',

@@ -33,6 +33,17 @@ describe('TV texts', () => {
     });
   }
 
+  it('takes the scrobbling texts from the app in every language', () => {
+    for (const lang of Object.keys(TV_TEXTS)) {
+      const { texts } = tvTexts(lang);
+      for (const key of ['scrobbleHere', 'takeOverTitle', 'takeOverText_other', 'owedPlays_other', 'dontScrobble', 'excludedTitle']) {
+        expect(texts[key], `${lang}.${key}`).toBeTruthy();
+      }
+    }
+    expect(tvTexts('de').texts.scrobbleHere).toBe('Hierhin scrobbeln');
+    expect(tvTexts('ru').texts.takeOverText_few).toBeTruthy();
+  });
+
   it('falls back to English for an unknown language', () => {
     expect(tvTexts('xx').lang).toBe('en');
     expect(tvTexts('de').texts.loginTitle).toBe('Mit Server verbinden');

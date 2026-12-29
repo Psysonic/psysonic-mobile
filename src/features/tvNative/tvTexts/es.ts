@@ -160,6 +160,8 @@ export const es = {
   lastfmSignOutQuestion: 'Las canciones que escuches ya no se enviarán a Last.fm.',
   lastfmFailed: 'Last.fm no responde. Comprueba la conexión a internet del televisor.',
   lastfmRetry: 'Reintentar',
+  groupScrobbling: 'Scrobbling',
+  excludedEmpty: 'En la página de un artista, elige «{{label}}».',
   hubWhereApps: 'Escritorio o móvil',
   hubWhereAppsPath: 'Ajustes › Hub › Vincular televisor',
   hubWhereWeb: 'Web del hub',

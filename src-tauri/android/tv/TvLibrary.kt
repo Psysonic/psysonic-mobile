@@ -263,6 +263,7 @@ fun tvSongOf(o: JSONObject) = TvSong(
   gainPeak = o.optNumber("gainPeak"),
   serverId = o.optString("serverId").ifEmpty { null }.takeIf { !o.isNull("serverId") },
   artistId = o.optString("artistId").ifEmpty { null }.takeIf { !o.isNull("artistId") },
+  artists = o.optJSONArray("artists")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
 )
 
 private fun JSONObject.optNumber(key: String): Double? =
@@ -967,57 +968,82 @@ fun TvArtistPage(web: TvWeb, server: TvServer, detail: TvDetail.Artist, player: 
     TvLabel(if (failed) TvText.nothingYet else TvText.loading, fontSize = 13.sp, color = TvColors.Subtext, modifier = Modifier.padding(24.dp))
     return
   }
-  LazyColumn(
-    Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(top = 14.dp, bottom = 27.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    item {
-      TvLabel(n, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(start = 24.dp).semantics { heading() })
+  // Whether the artist is kept from the scrobble services and the hub; null until known.
+  var excluded by remember(n) { mutableStateOf<Boolean?>(null) }
+  var excludedHint by remember { mutableStateOf("") }
+  var hintShown by remember { mutableStateOf(false) }
+  LaunchedEffect(n) { excluded = runCatching { web.call("isExcluded", JSONObject().put("name", n)) == true }.getOrNull() }
+  LaunchedEffect(excluded, hintShown) {
+    if (!hintShown) return@LaunchedEffect
+    delay(TvRules.EXIT_HINT_MS)
+    hintShown = false
+  }
+  fun exclude(next: Boolean) {
+    scope.launch {
+      runCatching { web.call("setExcluded", JSONObject().put("name", n).put("excluded", next)) }.onSuccess {
+        excluded = next
+        excludedHint = if (next) TvText.dontScrobbleDone(n) else TvText.scrobbleAgainDone(n)
+        hintShown = true
+      }
     }
-    item {
-      Row(Modifier.padding(horizontal = 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TvPill(TvText.playAll, TvIconPaths.Play, Modifier.focusRequester(firstFocus), filledIcon = true) { playAll(false) }
-        TvPill(TvText.shuffle, TvIconPaths.Shuffle, Modifier) { playAll(true) }
-        TvPill(TvText.similar, TvIconPaths.Radio, Modifier) {
-          scope.launch {
-            val songs = tvAttempt { TvSubsonic.similarSongs(server, detail.id, 50) }.getOrDefault(emptyList())
-            if (songs.isNotEmpty()) TvPlayer.playQueue(server, songs)
+  }
+  Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+      Modifier.fillMaxSize(),
+      contentPadding = PaddingValues(top = 14.dp, bottom = 27.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      item {
+        TvLabel(n, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.padding(start = 24.dp).semantics { heading() })
+      }
+      item {
+        Row(Modifier.padding(horizontal = 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          TvPill(TvText.playAll, TvIconPaths.Play, Modifier.focusRequester(firstFocus), filledIcon = true) { playAll(false) }
+          TvPill(TvText.shuffle, TvIconPaths.Shuffle, Modifier) { playAll(true) }
+          TvPill(TvText.similar, TvIconPaths.Radio, Modifier) {
+            scope.launch {
+              val songs = tvAttempt { TvSubsonic.similarSongs(server, detail.id, 50) }.getOrDefault(emptyList())
+              if (songs.isNotEmpty()) TvPlayer.playQueue(server, songs)
+            }
+          }
+          excluded?.let { out ->
+            TvPill(if (out) TvText.scrobbleAgain else TvText.dontScrobble, TvIconPaths.Ban, Modifier) { exclude(!out) }
           }
         }
       }
-    }
-    if (albums.isNotEmpty()) {
-      item { TvSectionTitle(TvText.albums) }
-      item {
-        val targetKey = detail.lastKey?.takeIf { key -> albums.any { it.id == key } } ?: albums.first().id
-        LazyRow(
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          itemsIndexed(albums, key = { _, a -> a.id }) { _, album ->
-            TvAlbumCard(server, album, if (album.id == targetKey) Modifier.focusRequester(albumFocus) else Modifier, subtitle = album.year?.toString() ?: "") {
-              detail.lastKey = album.id
-              onOpenAlbum(album)
+      if (albums.isNotEmpty()) {
+        item { TvSectionTitle(TvText.albums) }
+        item {
+          val targetKey = detail.lastKey?.takeIf { key -> albums.any { it.id == key } } ?: albums.first().id
+          LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            itemsIndexed(albums, key = { _, a -> a.id }) { _, album ->
+              TvAlbumCard(server, album, if (album.id == targetKey) Modifier.focusRequester(albumFocus) else Modifier, subtitle = album.year?.toString() ?: "") {
+                detail.lastKey = album.id
+                onOpenAlbum(album)
+              }
             }
           }
         }
       }
-    }
-    if (top.isNotEmpty()) {
-      item { TvSectionTitle(TvText.popular) }
-      itemsIndexed(top, key = { i, s -> "top-${s.id}-$i" }) { index, song ->
-        Box(Modifier.padding(horizontal = 24.dp)) {
-          TvTrackRow(
-            number = (index + 1).toString(),
-            title = song.title,
-            duration = song.duration,
-            playing = player.current?.id == song.id,
-            modifier = Modifier.focusProperties { left = firstFocus },
-          ) { TvPlayer.playQueue(server, top.toList(), index) }
+      if (top.isNotEmpty()) {
+        item { TvSectionTitle(TvText.popular) }
+        itemsIndexed(top, key = { i, s -> "top-${s.id}-$i" }) { index, song ->
+          Box(Modifier.padding(horizontal = 24.dp)) {
+            TvTrackRow(
+              number = (index + 1).toString(),
+              title = song.title,
+              duration = song.duration,
+              playing = player.current?.id == song.id,
+              modifier = Modifier.focusProperties { left = firstFocus },
+            ) { TvPlayer.playQueue(server, top.toList(), index) }
+          }
         }
       }
     }
+    TvHintPill(excludedHint, visible = hintShown, modifier = Modifier.align(Alignment.BottomCenter))
   }
 }
 

@@ -7,6 +7,7 @@ import { bootstrapAllIndexedServers } from '@/lib/library/librarySession';
 import { markStartupQueueSettled } from '@/features/playback';
 import { useLibraryCoverBackfill } from '@/cover/useLibraryCoverBackfill';
 import { dismissStartupSplash } from '@/app/startupSplash';
+import { useHubStatsSync } from '@/features/hub';
 import { installTvNativeBridge } from './tvNativeBridge';
 import { TvLyricsHost } from './TvLyricsHost';
 import { installTvAudioSync } from './tvAudioSettings';
@@ -26,6 +27,8 @@ export default function TvNativeApp() {
   const migrationReady = useMigrationStore(s => s.phase) === 'completed';
 
   useMigrationOrchestrator();
+  // The TV's listens go to the hub when the user switched that on, as on the phone and desktop.
+  useHubStatsSync();
   useEffect(() => {
     dismissStartupSplash();
     const stopBridge = installTvNativeBridge();
