@@ -9,6 +9,8 @@ use std::path::Path;
 use psysonic_library::dto::LibraryScopePair;
 use serde::Deserialize;
 
+use super::Failure;
+
 pub const ACCESS_FILE: &str = "files/car-access.json";
 pub const DOWNLOADS_FILE: &str = "files/car-files.json";
 
@@ -57,11 +59,11 @@ pub struct CarAddress {
 }
 
 impl CarAccess {
-    pub fn read(data_dir: &Path) -> Result<Self, String> {
+    pub fn read(data_dir: &Path) -> Result<Self, Failure> {
         let text = std::fs::read_to_string(data_dir.join(ACCESS_FILE))
-            .map_err(|_| "no server access yet".to_string())?;
+            .map_err(|_| Failure::Other("no server access yet".into()))?;
         // serde's message can quote the text: keep it out.
-        serde_json::from_str(&text).map_err(|_| "server access not readable".to_string())
+        serde_json::from_str(&text).map_err(|_| Failure::Other("server access not readable".into()))
     }
 
     pub fn scopes(&self) -> Vec<LibraryScopePair> {

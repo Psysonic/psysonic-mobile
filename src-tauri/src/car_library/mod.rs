@@ -13,7 +13,7 @@ mod tracks;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use psysonic_library::live_search::run_live_search;
@@ -93,6 +93,90 @@ impl Reader {
     }
 }
 
+/// Why a question has no answer.
+#[derive(Debug)]
+pub enum Failure {
+    /// The library could not be read.
+    Library(String),
+    /// Something beside it: no server answered, or there is no access to one yet.
+    Other(String),
+}
+
+impl Failure {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Library(message) | Self::Other(message) => message,
+        }
+    }
+}
+
+/// The library's own errors are plain messages.
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::Library(message)
+    }
+}
+
+/// Device and inode: restoring a backup puts another file in the same place.
+type FileId = (u64, u64);
+
+/// The open reader, kept from one question to the next with what it read, and its file.
+pub struct KeptReader(Mutex<Option<(FileId, Arc<Reader>)>>);
+
+impl KeptReader {
+    pub const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn slot(&self) -> MutexGuard<'_, Option<(FileId, Arc<Reader>)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn close(&self) {
+        *self.slot() = None;
+    }
+
+    /// The reader for `file`. The lock is held for opening alone, so a quick list does not
+    /// wait for a slow one.
+    fn reader(
+        &self,
+        file: FileId,
+        open: impl FnOnce() -> Result<Reader, String>,
+    ) -> Result<Arc<Reader>, String> {
+        let mut slot = self.slot();
+        if let Some((kept, reader)) = slot.as_ref() {
+            if *kept == file {
+                return Ok(reader.clone());
+            }
+        }
+        *slot = None;
+        let reader = Arc::new(open()?);
+        *slot = Some((file, reader.clone()));
+        Ok(reader)
+    }
+
+    /// Answers with the library in `file`, which `open` opens when it is not open yet.
+    pub fn answer(
+        &self,
+        file: FileId,
+        open: impl FnOnce() -> Result<Reader, String>,
+        data_dir: &Path,
+        name: &str,
+        args: &Value,
+    ) -> Result<Value, Failure> {
+        let reader = self.reader(file, open)?;
+        let result = answer(&reader, data_dir, name, args);
+        // Whatever went wrong with the file, the next question opens it anew. A silent server
+        // is no reason to: what was read so far takes seconds to read again.
+        if matches!(result, Err(Failure::Library(_))) {
+            self.close();
+        }
+        result
+    }
+}
+
 /// One question of the car's service. `data_dir` is the app's own folder.
 ///
 /// - `requests` {node}: what the service must ask a server first, `[{server, urls}]`
@@ -102,7 +186,7 @@ impl Reader {
 ///
 /// `resume` is the song to carry on with (`{title, artist, genre, cover}`), `replies` the
 /// servers' answers (`[{server, body}]`).
-pub fn answer(reader: &Reader, data_dir: &Path, name: &str, args: &Value) -> Result<Value, String> {
+fn answer(reader: &Reader, data_dir: &Path, name: &str, args: &Value) -> Result<Value, Failure> {
     let access = CarAccess::read(data_dir)?;
     let (kind, parts) = rows::parse(args["node"].as_str().unwrap_or(""));
     let replies = &args["replies"];
@@ -157,7 +241,7 @@ pub fn answer(reader: &Reader, data_dir: &Path, name: &str, args: &Value) -> Res
             Ok(play(data_dir, &access, &covers, &songs, index))
         }
         "search" => search(reader, data_dir, &access, &covers, args),
-        other => Err(format!("unknown question {other}")),
+        other => Err(Failure::Other(format!("unknown question {other}"))),
     }
 }
 
@@ -181,12 +265,12 @@ fn songs_of(
     kind: &str,
     parts: &[String],
     args: &Value,
-) -> Result<Option<(Vec<Song>, usize)>, String> {
+) -> Result<Option<(Vec<Song>, usize)>, Failure> {
     let shuffled = |mut songs: Vec<Song>| {
         tracks::shuffle(&mut songs);
         Some((songs, 0))
     };
-    let list_songs = |list_node: &str| -> Result<Option<Vec<Song>>, String> {
+    let list_songs = |list_node: &str| -> Result<Option<Vec<Song>>, Failure> {
         let (kind, parts) = rows::parse(list_node);
         Ok(Some(match (kind, parts.as_slice()) {
             ("album", [server, id, ..]) => tracks::of_album(reader, access, server, id)?,
@@ -220,7 +304,7 @@ fn search(
     access: &CarAccess,
     covers: &Covers,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let said = |name: &str| spoken::strip_app_name(args[name].as_str().unwrap_or(""));
     let focus = args["focus"].as_str().unwrap_or("");
     let named = match focus {

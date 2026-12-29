@@ -415,5 +415,67 @@ fn an_unreadable_access_file_is_not_quoted() {
         json!({ "servers": [{ "token": "secret-token" }] }),
     );
     let error = answer(&small_library(), &dir.0, "list", &json!({ "node": "tabs" })).unwrap_err();
-    assert!(!error.contains("secret"));
+    assert!(!error.message().contains("secret"));
+}
+
+/// Asks through a kept reader; says how often the library was opened.
+fn opens(kept: &KeptReader, dir: &DataDir, opened: &std::cell::Cell<u32>, args: Value) -> u32 {
+    let open = || {
+        opened.set(opened.get() + 1);
+        Ok(small_library())
+    };
+    let _ = kept.answer((1, 1), open, &dir.0, "list", &args);
+    opened.get()
+}
+
+#[test]
+fn a_silent_server_leaves_the_open_library_and_what_was_read_of_it() {
+    let dir = DataDir::new("kept", access());
+    let kept = KeptReader::new();
+    let opened = std::cell::Cell::new(0);
+    assert_eq!(opens(&kept, &dir, &opened, json!({ "node": "artists" })), 1);
+    for node in ["playlists", "radio", "playlist|home.example|p1"] {
+        let args = json!({ "node": node, "replies": [] });
+        assert_eq!(opens(&kept, &dir, &opened, args), 1, "{node}");
+    }
+    assert_eq!(opens(&kept, &dir, &opened, json!({ "node": "artists" })), 1);
+}
+
+#[test]
+fn a_library_that_fails_is_opened_anew() {
+    let dir = DataDir::new("kept-broken", access());
+    let path = dir.0.join("library.sqlite");
+    drop(LibraryStore::open_staged_path(&path).unwrap());
+    let kept = KeptReader::new();
+    let broken = kept.answer(
+        (1, 1),
+        || {
+            let reader = Reader::new(LibraryStore::open_read_only(&path)?);
+            let other = rusqlite::Connection::open(&path).unwrap();
+            other.execute_batch("DROP TABLE track").unwrap();
+            Ok(reader)
+        },
+        &dir.0,
+        "list",
+        &json!({ "node": "albums" }),
+    );
+    assert!(matches!(broken, Err(Failure::Library(_))), "{broken:?}");
+
+    let opened = std::cell::Cell::new(0);
+    assert_eq!(opens(&kept, &dir, &opened, json!({ "node": "albums" })), 1);
+}
+
+#[test]
+fn another_file_in_the_same_place_is_opened_anew() {
+    let dir = DataDir::new("kept-restored", access());
+    let kept = KeptReader::new();
+    let tabs = json!({ "node": "tabs" });
+    let opened = std::cell::Cell::new(0);
+    opens(&kept, &dir, &opened, tabs.clone());
+    let open = || {
+        opened.set(opened.get() + 1);
+        Ok(small_library())
+    };
+    kept.answer((1, 2), open, &dir.0, "list", &tabs).unwrap();
+    assert_eq!(opened.get(), 2);
 }

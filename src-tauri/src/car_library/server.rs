@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use super::access::CarAccess;
 use super::rows::{more_row, node, row, section, sections, Covers, PAGE};
 use super::tracks::{of_server, Song};
+use super::Failure;
 
 /// The app's own shared-session playlists.
 const HIDDEN_PREFIX: &str = "__psyorbit_";
@@ -39,7 +40,7 @@ pub fn requests(access: &CarAccess, kind: &str, parts: &[String]) -> Value {
 
 /// The good answers among `replies` (`[{server, body}]`), by server; an error when none came,
 /// since an empty list would say the server has nothing.
-fn answers(replies: &Value) -> Result<Vec<(String, Value)>, String> {
+fn answers(replies: &Value) -> Result<Vec<(String, Value)>, Failure> {
     let good: Vec<(String, Value)> = replies
         .as_array()
         .into_iter()
@@ -52,7 +53,7 @@ fn answers(replies: &Value) -> Result<Vec<(String, Value)>, String> {
         })
         .collect();
     if good.is_empty() {
-        return Err("no server answered".into());
+        return Err(Failure::Other("no server answered".into()));
     }
     Ok(good)
 }
@@ -66,7 +67,7 @@ fn items<'a>(response: &'a Value, group: &str, name: &str) -> Vec<&'a Value> {
 }
 
 /// `(server key, playlist)` in the app's order.
-pub fn playlists(replies: &Value) -> Result<Vec<(String, Value)>, String> {
+pub fn playlists(replies: &Value) -> Result<Vec<(String, Value)>, Failure> {
     Ok(answers(replies)?
         .into_iter()
         .flat_map(|(server, response)| {
@@ -92,7 +93,7 @@ pub fn playlist_list(
     covers: &Covers,
     replies: &Value,
     offset: usize,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let all = playlists(replies)?;
     let mut rows: Vec<Value> = all
         .iter()
@@ -117,7 +118,7 @@ pub fn playlist_list(
     Ok(sections(vec![section(rows)]))
 }
 
-pub fn playlist_songs(access: &CarAccess, replies: &Value) -> Result<Vec<Song>, String> {
+pub fn playlist_songs(access: &CarAccess, replies: &Value) -> Result<Vec<Song>, Failure> {
     Ok(answers(replies)?
         .iter()
         .flat_map(|(server, response)| {
@@ -129,7 +130,7 @@ pub fn playlist_songs(access: &CarAccess, replies: &Value) -> Result<Vec<Song>, 
         .collect())
 }
 
-fn stations(replies: &Value) -> Result<Vec<(String, Value)>, String> {
+fn stations(replies: &Value) -> Result<Vec<(String, Value)>, Failure> {
     Ok(answers(replies)?
         .into_iter()
         .flat_map(|(server, response)| {
@@ -141,7 +142,7 @@ fn stations(replies: &Value) -> Result<Vec<(String, Value)>, String> {
         .collect())
 }
 
-pub fn radio_list(access: &CarAccess, covers: &Covers, replies: &Value) -> Result<Value, String> {
+pub fn radio_list(access: &CarAccess, covers: &Covers, replies: &Value) -> Result<Value, Failure> {
     let rows = stations(replies)?
         .iter()
         .enumerate()
@@ -171,7 +172,7 @@ pub fn station(
     replies: &Value,
     index: usize,
     id: &str,
-) -> Result<Option<Value>, String> {
+) -> Result<Option<Value>, Failure> {
     let all = stations(replies)?;
     let found = if id.is_empty() {
         all.get(index)
