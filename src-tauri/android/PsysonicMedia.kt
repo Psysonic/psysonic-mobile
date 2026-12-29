@@ -247,7 +247,26 @@ object PsysonicMedia {
    * The list behind `node`. `standIn` says that a copy or nothing took its place, so the car
    * should ask again once the app is open.
    */
-  fun carList(ctx: Context, node: String, reply: (items: List<MediaBrowserCompat.MediaItem>?, standIn: Boolean) -> Unit) {
+  fun carList(ctx: Context, node: String, reply: (items: List<MediaBrowserCompat.MediaItem>?, standIn: Boolean) -> Unit) =
+    slowLists.ask(node, { done -> readCarList(ctx, node, done) }, reply)
+
+  /** Well below the ten seconds or so after which the car gives a list up. */
+  private const val CAR_LIST_LIMIT_MS = 4_000L
+
+  private val slowLists = PsysonicSlowList<List<MediaBrowserCompat.MediaItem>>(
+    limitMs = CAR_LIST_LIMIT_MS,
+    later = { ms, run -> main.postDelayed(run, ms) },
+    copy = { node, done ->
+      copiedCarItems(appContext, node) { items ->
+        if (!items.isNullOrEmpty()) android.util.Log.i("PsysonicAuto", "list ${node.substringBefore('|')}: library still reading, the copy's first")
+        done(items?.ifEmpty { null })
+      }
+    },
+    changed = { node -> PsysonicAutoService.listsChanged(listOf(node)) },
+    now = SystemClock::elapsedRealtime,
+  )
+
+  private fun readCarList(ctx: Context, node: String, reply: (items: List<MediaBrowserCompat.MediaItem>?, standIn: Boolean) -> Unit) {
     val fromLibrary = PsysonicRules.carLibraryNode(node)
     val elsewhere = {
       if (webReady()) requestCarList(node) { reply(it, false) } else copiedCarItems(ctx, node) { reply(it, true) }
@@ -260,7 +279,8 @@ object PsysonicMedia {
       val items = json?.let { runCatching { carItems(it.toString()) }.getOrNull() }
       android.util.Log.i(
         "PsysonicAuto",
-        "list ${node.substringBefore('|')}: ${items?.size ?: "none"} in ${SystemClock.elapsedRealtime() - started} ms",
+        "list ${node.substringBefore('|')}: ${items?.size ?: "none"} in ${SystemClock.elapsedRealtime() - started} ms" +
+          (json?.optJSONObject("took")?.let { " $it" } ?: ""),
       )
       main.post {
         // Nothing in the library may only mean it was never read in.

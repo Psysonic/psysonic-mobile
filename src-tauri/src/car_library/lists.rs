@@ -1,6 +1,8 @@
 //! The car's lists out of the library: the same rows in the same order as the web view's
 //! (`mobileShell/car/carplayContent.ts`), long ones by letter and page.
 
+use std::time::Instant;
+
 use psysonic_library::advanced_search::run_advanced_search;
 use psysonic_library::browse_support::genre_album_counts_for_server;
 use psysonic_library::dto::{
@@ -175,6 +177,8 @@ impl Lists<'_> {
     fn home(&self, resume: &Value) -> Value {
         let text = |name: &str| self.access.text(name);
         let mut out = Vec::new();
+        // How long each shelf took, for the car's log.
+        let mut took = serde_json::Map::new();
         if let Some(title) = resume["title"].as_str().filter(|title| !title.is_empty()) {
             let artist = resume["artist"].as_str().unwrap_or("");
             let subtitle = [artist, text("resumeHint")]
@@ -201,7 +205,9 @@ impl Lists<'_> {
             ("starred", "starredAlbums"),
         ] {
             // One shelf that cannot be read leaves the others.
+            let started = Instant::now();
             let albums = self.shelf(feed, SHELF_ROW).unwrap_or_default();
+            took.insert(feed.into(), json!(started.elapsed().as_millis() as u64));
             if albums.is_empty() {
                 continue;
             }
@@ -209,7 +215,9 @@ impl Lists<'_> {
             items.push(row(node("feed", &[feed]), text("showAll"), "", true));
             out.push(json!({ "header": text(title), "grid": true, "items": items }));
         }
-        sections(out)
+        let mut home = sections(out);
+        home["took"] = took.into();
+        home
     }
 
     /// The albums of one Start shelf, kept for some minutes: the tab is asked for again with
