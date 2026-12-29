@@ -66,11 +66,15 @@ struct GlassBarsState: Decodable, Equatable {
     let order: Double
     let visible: Bool
     let folded: Bool
+    /// A menu is open beside them: they stay, but every touch goes to the page, which closes it.
+    let inert: Bool
     let dark: Bool
     /// `#rrggbb`
     let accent: String
     /// `#rrggbb`, for an icon on the accent colour.
     let onAccent: String
+    /// `#rrggbb`, what glass looks like over the page.
+    let surface: String
     /// The page's width: while the phone turns, places measured before do not fit.
     let width: CGFloat
     let controls: [Control]
@@ -93,7 +97,10 @@ final class PsysonicGlassBars: NSObject {
     @objc(apply:) static func apply(_ json: String) {
         DispatchQueue.main.async {
             guard let shown = show(json) else { return }
-            shown.controls.joined(separator: ",").withCString { psysonic_bars_shown(shown.bars, $0) }
+            let tabs = shown.tabs.map { "\($0)" }.joined(separator: ",")
+            shown.controls.joined(separator: ",").withCString { controls in
+                tabs.withCString { psysonic_bars_shown(shown.bars, controls, $0) }
+            }
         }
     }
 
@@ -114,19 +121,19 @@ final class PsysonicGlassBars: NSObject {
 
     /// `nil` for a state that a newer one has overtaken.
     @MainActor
-    private static func show(_ json: String) -> (bars: Bool, controls: [String])? {
-        guard #available(iOS 26.0, *) else { return (false, []) }
+    private static func show(_ json: String) -> (bars: Bool, controls: [String], tabs: [CGFloat])? {
+        guard #available(iOS 26.0, *) else { return (false, [], []) }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         guard let state = try? JSONDecoder().decode(GlassBarsState.self, from: Data(json.utf8)),
               let host = windows.lazy.compactMap({ $0.rootViewController?.view }).first
         else {
             remove()
-            return (false, [])
+            return (false, [], [])
         }
         guard state.order > newest else { return nil }
         newest = state.order
         let view = GlassBarsView.attached(to: host)
-        return (view.show(state), view.controls.show(state, pageWidth: view.bounds.width))
+        return (view.show(state), view.controls.show(state, pageWidth: view.bounds.width), view.tabPlaces)
     }
 
     @MainActor
@@ -247,6 +254,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         let last = state
         state = next
         overrideUserInterfaceStyle = next.dark ? .dark : .light
+        accessibilityElementsHidden = next.inert
         let accent = UIColor(hex: next.accent) ?? .tintColor
         tintColor = accent
         tabBar.tintColor = accent
@@ -266,7 +274,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         if let current = next.tabs.first(where: { $0.id == next.active }) ?? next.tabs.first {
             foldedTab.show(image: Self.symbol(current.id), label: current.label, tab: current.id, accent: accent)
         }
-        if let content = next.player { player.show(content, accent: accent) }
+        if let content = next.player { player.show(content, accent: accent, surface: UIColor(hex: next.surface)) }
 
         let animated = shown && last != nil
         arrange(animated: animated, folding: animated && last?.folded != next.folded)
@@ -280,6 +288,14 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         guard let state else { return }
         let index = state.tabs.firstIndex { $0.id == state.active }
         tabBar.selectedItem = index.flatMap { tabBar.items?[$0] }
+    }
+
+    /// Left edge and width of each tab. The system gives long names more room, so the web bar asks:
+    /// it takes over for a moment under sheets, and its search button lies under ours.
+    var tabPlaces: [CGFloat] {
+        tabBar.layoutIfNeeded()
+        let frames = (tabBar.items ?? []).compactMap { $0.frame(in: self) }
+        return frames.count == tabBar.items?.count ? frames.flatMap { [$0.minX, $0.width] } : []
     }
 
     private func updateVisibility() {
@@ -355,6 +371,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
 
     /// Everything beside the bars belongs to the page below.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if state?.inert == true { return nil }
         if let button = controls.button(at: convert(point, to: controls)) { return button }
         guard shown else { return nil }
         for bar in [player, foldedTab] as [UIView] where !bar.isHidden && bar.isUserInteractionEnabled {
@@ -363,9 +380,22 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         }
         if tabBar.isUserInteractionEnabled {
             let area = CGRect(x: Metric.inset, y: tabBar.frame.minY, width: bounds.width - 2 * Metric.inset, height: Metric.tabs)
-            if area.contains(point) { return tabBar.hitTest(convert(point, to: tabBar), with: event) }
+            if area.contains(point), !isSearch(point) {
+                return tabBar.hitTest(convert(point, to: tabBar), with: event)
+            }
         }
         return nil
+    }
+
+    /// A touch on Search goes through to the web bar's own search button, which lies under it: the
+    /// web view only raises the keyboard for a field that a touch of its own has focused.
+    /// VoiceOver activates the item itself (`didSelect`).
+    private func isSearch(_ point: CGPoint) -> Bool {
+        guard state?.tabs.last?.id == "search", let items = tabBar.items, items.count > 1,
+              let search = items[items.count - 1].frame(in: self),
+              let neighbour = items[items.count - 2].frame(in: self)
+        else { return false }
+        return point.x > (search.midX + neighbour.midX) / 2
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
@@ -586,6 +616,7 @@ final class GlassPlayerView: UIVisualEffectView, UIGestureRecognizerDelegate {
     private let bar = UIView()
     private var content: GlassBarsState.Player?
     private var loadedCover: String?
+    private var tinted: UIColor?
 
     /// For VoiceOver, in reading order.
     var elements: [UIView] { extra.isHidden ? [open, toggle] : [open, toggle, extra] }
@@ -595,9 +626,7 @@ final class GlassPlayerView: UIVisualEffectView, UIGestureRecognizerDelegate {
     }
 
     init() {
-        let glass = UIGlassEffect(style: .regular)
-        glass.isInteractive = true
-        super.init(effect: glass)
+        super.init(effect: nil)
         cornerConfiguration = .capsule()
 
         title.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -631,13 +660,31 @@ final class GlassPlayerView: UIVisualEffectView, UIGestureRecognizerDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
+    /// Between the title and the system's secondary label, which is too faint on glass over a
+    /// bright cover (about 3:1; text of this size needs 4.5:1).
+    private static let secondary = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.85) : UIColor(white: 0, alpha: 0.75)
+    }
+
     @objc private func swipedUp() { PsysonicGlassBars.send("player:open") }
 
-    func show(_ next: GlassBarsState.Player, accent: UIColor) {
+    /// Covers shine through the glass until even its title gets faint. Tinted with the colour the
+    /// glass has over the bare page, it stays the same there and tames what differs.
+    private func tint(_ color: UIColor?) {
+        guard effect == nil || color != tinted else { return }
+        tinted = color
+        let glass = UIGlassEffect(style: .regular)
+        glass.isInteractive = true
+        glass.tintColor = color?.withAlphaComponent(0.8)
+        effect = glass
+    }
+
+    func show(_ next: GlassBarsState.Player, accent: UIColor, surface: UIColor?) {
+        tint(surface)
         content = next
         title.text = next.title
         subtitle.text = next.subtitle
-        subtitle.textColor = next.subtitleAccent ? accent : .secondaryLabel
+        subtitle.textColor = next.subtitleAccent ? accent : Self.secondary
         bar.backgroundColor = accent
         open.accessibilityLabel = next.openLabel
         open.accessibilityValue = next.subtitle

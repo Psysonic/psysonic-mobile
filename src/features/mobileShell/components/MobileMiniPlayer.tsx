@@ -3,7 +3,8 @@ import { castCommand, useCastState } from '../android/googleCast';
 import { useRef, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Music, Pause, Play, Radio, SkipForward } from 'lucide-react';
+import { FastForward, Music, Pause, Play, Radio, SkipForward } from 'lucide-react';
+import { IS_IOS } from '@/lib/util/platform';
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress, usePlayerStore } from '@/features/playback';
 import { isOrbitGuestFollowingHost, useOrbitStore } from '@/features/orbit';
 import { usePlaybackCoverArt } from '@/cover/usePlaybackCoverArt';
@@ -15,6 +16,9 @@ import { useHubRemote, useViewPlaying, useViewTrack } from '@/features/hub';
 import MobileHubButton from './MobileHubButton';
 import { useMobileHubSetUp } from '@/features/mobileShell/hooks/useMobileHubSetUp';
 import { useNativePlayer } from '@/features/mobileShell/ios/nativeBars';
+
+/** iOS: like its native twin (`GlassBars.swift`). */
+const NextIcon = IS_IOS ? FastForward : SkipForward;
 
 function MiniProgress() {
   const progress = useSyncExternalStore(
@@ -159,7 +163,7 @@ export default function MobileMiniPlayer() {
           onClick={skip}
           aria-label={t('player.next')}
         >
-          <SkipForward size={24} fill="currentColor" aria-hidden="true" />
+          <NextIcon size={24} fill="currentColor" aria-hidden="true" />
         </button>
       )}
       <MiniProgress />

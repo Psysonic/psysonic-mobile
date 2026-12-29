@@ -1,8 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { Check, Clock, HardDriveDownload, X } from 'lucide-react';
+import { ArrowDown, Check, Clock, HardDriveDownload, X } from 'lucide-react';
+import { IS_IOS } from '@/lib/util/platform';
 import { useConfirmModalStore } from '@/store/confirmModalStore';
 import { useDownloadKeyHeldForWifi } from '@/features/offline';
 import { resolveHeldDownload, startTouchDownload } from '@/features/mobileShell/utils/meteredDownload';
+
+/** iOS: like its native twin (`ios/nativeControls.ts`). */
+const DownloadIcon = IS_IOS ? ArrowDown : HardDriveDownload;
 
 export type MobileDownloadStatus = 'none' | 'queued' | 'downloading' | 'cached';
 
@@ -88,7 +92,7 @@ export default function MobileDownloadButton({
       {status === 'cached' ? (
         <Check size={21} strokeWidth={2.4} aria-hidden="true" />
       ) : status === 'none' ? (
-        <HardDriveDownload size={21} aria-hidden="true" />
+        <DownloadIcon size={21} aria-hidden="true" />
       ) : (
         <svg className="mobile-download-btn__ring" viewBox="0 0 24 24" aria-hidden="true">
           <circle className="mobile-download-btn__track" cx="12" cy="12" r={RING_RADIUS} />

@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Disc3, Library, ListMusic, Orbit as OrbitIcon, Search } from 'lucide-react';
+import { Atom, Disc3, Library, ListMusic, Orbit as OrbitIcon, Search } from 'lucide-react';
+import { IS_IOS } from '@/lib/util/platform';
 import { requestOpenSearch } from '@/lib/dom/openSearch';
 import { APP_MAIN_SCROLL_VIEWPORT_ID } from '@/constants/appScroll';
 import { MOBILE_TAB_ROOTS, type MobileTabId } from '@/features/mobileShell/utils/mobileTabs';
@@ -14,7 +15,8 @@ import { useNativeTabs } from '@/features/mobileShell/ios/nativeBars';
 const TABS: ReadonlyArray<{ id: MobileTabId; icon: typeof Disc3; labelKey: string }> = [
   { id: 'mainstage', icon: Disc3, labelKey: 'sidebar.mainstage' },
   { id: 'library', icon: Library, labelKey: 'sidebar.library' },
-  { id: 'orbit', icon: OrbitIcon, labelKey: 'orbit.triggerLabel' },
+  // iOS: like its native twin (`GlassBars.swift`).
+  { id: 'orbit', icon: IS_IOS ? Atom : OrbitIcon, labelKey: 'orbit.triggerLabel' },
   { id: 'playlists', icon: ListMusic, labelKey: 'sidebar.playlists' },
 ];
 

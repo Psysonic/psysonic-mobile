@@ -45,16 +45,21 @@ html[data-mobile-os='ios'][data-mobile-app] {
     0 0 0 0.5px rgba(0, 0, 0, 0.2);
   --ios-glass-shadow: var(--ios-glass-rim), 0 8px 26px rgba(0, 0, 0, 0.2);
   --ios-fill: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  /* On glass: the system's label colour, and the current tab's capsule. */
+  --ios-label: var(--text-primary);
+  --ios-tab-fill: var(--ios-fill);
 }
 
-/* Light themes: iOS glass is brighter than the page, while their raised surfaces are darker.
-   Older WebKit keeps the tint above. */
+/* What the system's own glass comes to over the page: a little brighter than it, whatever
+   colour the theme's raised surfaces have. Older WebKit keeps the tint above. */
 @supports (color: light-dark(#fff, #000)) {
   html[data-mobile-os='ios'][data-mobile-app] {
     --mobile-glass-bg: light-dark(
-      color-mix(in srgb, color-mix(in srgb, #fff 70%, var(--bg-app)) 82%, transparent),
-      color-mix(in srgb, var(--bg-elevated, var(--bg-card)) 78%, transparent)
+      color-mix(in srgb, color-mix(in srgb, #fff 45%, var(--bg-app)) 82%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--text-primary) 22%, var(--bg-app)) 78%, transparent)
     );
+    --ios-label: light-dark(#000, #fff);
+    --ios-tab-fill: light-dark(rgba(0, 0, 0, 0.07), color-mix(in srgb, var(--bg-app) 82%, transparent));
     --ios-glass-rim:
       inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.42),
       inset 0 0 0 0.5px rgba(255, 255, 255, 0.13),
@@ -209,7 +214,7 @@ html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs::before {
   left: 4px;
   width: calc((100% - 8px) / 5);
   border-radius: 26px;
-  background: var(--ios-fill);
+  background: var(--ios-tab-fill);
   opacity: 0;
   transform: translateX(calc(var(--ios-tab) * 100%));
   transition: transform 0.45s cubic-bezier(0.25, 1.2, 0.4, 1), opacity 0.2s;
@@ -223,7 +228,7 @@ html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tab {
   flex: 1 1 0;
   height: 100%;
   border-radius: 26px;
-  color: var(--text-primary);
+  color: var(--ios-label);
   transition: flex-grow var(--mobile-bars-motion), opacity 0.2s;
 }
 
@@ -312,6 +317,118 @@ html[data-mobile-os='ios'][data-mobile-app][data-native-bars] :is(.mobile-tabbar
 html[data-mobile-os='ios'][data-mobile-app] [data-native-control] {
   opacity: 0 !important;
   transition: none !important;
+}
+
+/* Where the native tabs are (`placeTabs`): long names get more room there. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(1).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(1) {
+  --tab-left: var(--tab-1-left);
+  --tab-width: var(--tab-1-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(2).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(2) {
+  --tab-left: var(--tab-2-left);
+  --tab-width: var(--tab-2-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(3).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(3) {
+  --tab-left: var(--tab-3-left);
+  --tab-width: var(--tab-3-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(4).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(4) {
+  --tab-left: var(--tab-4-left);
+  --tab-width: var(--tab-4-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(5).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(5) {
+  --tab-left: var(--tab-5-left);
+  --tab-width: var(--tab-5-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:not([data-mobile-bars='collapsed']:has(.mobile-miniplayer)) .mobile-tabbar__tabs[data-native-places] > .mobile-tabbar__tab {
+  position: absolute;
+  top: 0;
+  left: var(--tab-left);
+  width: var(--tab-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> .is-active)::before {
+  left: 0;
+  width: var(--tab-width);
+  transform: translateX(var(--tab-left));
+}
+
+/* ─── The web twins ───
+   They take over under a sheet, under a menu that lies on them and while the player is pulled
+   down: the same shapes, places and strokes as the native ones, so nothing jumps. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-player__footer
+) {
+  background: var(--mobile-glass-bg);
+  box-shadow: var(--ios-glass-shadow);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__close {
+  border-radius: 50%;
+}
+
+/* One capsule from the first button to the last. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__footer {
+  justify-content: space-between;
+  border-radius: 25px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__footer:has([data-native-control]) {
+  background: none;
+  box-shadow: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-footer-btn,
+  .mobile-miniplayer .mobile-icon-btn,
+  .mobile-miniplayer__title
+):not(.is-active, .is-casting, .mobile-round-btn--flag, .mobile-sheet *) {
+  color: var(--ios-label);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__text {
+  gap: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__title {
+  font-size: 15px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__subtitle:not(.is-hub) {
+  color: color-mix(in srgb, var(--ios-label) 75%, transparent);
+}
+
+/* This arrow fills less of its box than the others. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-download-btn > .lucide-arrow-down {
+  width: 28px;
+  height: 28px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-footer-btn,
+  .mobile-tabbar__tab
+) > svg {
+  stroke-width: 1.75;
 }
 
 /* Sideways there is no safe area above: the round close button keeps clear of the edge. */
@@ -719,11 +836,6 @@ html[data-mobile-os='ios'][data-mobile-app] :is(.context-menu, .queue-touch-menu
   box-shadow: var(--ios-glass-rim), 0 16px 48px rgba(0, 0, 0, 0.32);
 }
 
-/* WebKit sends the mouse events that close a menu only from elements it takes for clickable. */
-html[data-mobile-os='ios'][data-mobile-app]:has(.context-menu) body {
-  cursor: pointer;
-}
-
 html[data-mobile-os='ios'][data-mobile-app] .queue-touch-menu {
   padding-block: 8px;
 }
@@ -766,6 +878,20 @@ html[data-mobile-os='ios'][data-mobile-app] .context-menu-divider {
 
 html[data-mobile-os='ios'][data-mobile-app] .context-submenu {
   border-radius: 16px;
+}
+
+/* ─── Undo bar: above the bars. Over a sheet or the player there are none ─── */
+html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-bar-gap));
+  transition: bottom var(--mobile-bars-motion);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-miniplayer):has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-miniplayer-height) + 2 * var(--mobile-bar-gap));
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer):has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-folded-height) + var(--mobile-bar-gap));
 }
 
 /* ─── Multi-selection ─── */

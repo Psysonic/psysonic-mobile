@@ -7,7 +7,7 @@ import { emitTauriEvent } from '@/test/mocks/tauri';
 import { holdNativeControls, startNativeBars } from './nativeBars';
 import { NATIVE_CONTROL_ATTR, type NativeControl } from './nativeControls';
 
-interface State { order: number; controls: NativeControl[] }
+interface State { order: number; inert: boolean; controls: NativeControl[] }
 const states = () => vi.mocked(emit).mock.calls
   .filter(([event]) => event === 'bars:state').map(([, state]) => state as State);
 const last = (): NativeControl[] => states().slice(-1)[0]?.controls ?? [];
@@ -127,6 +127,28 @@ describe('native floating buttons', () => {
     covering = document.body;
     window.dispatchEvent(new Event('resize'));
     await waitFor(() => expect(last()).toEqual([]));
+  });
+
+  it('under a menu only the buttons it lies on go; the others stay without taking touches', async () => {
+    show(<Header />);
+    await waitFor(() => expect(last()).toHaveLength(2));
+    answer();
+    expect(states().slice(-1)[0].inert).toBe(false);
+    const menu = document.createElement('div');
+    menu.className = 'context-menu';
+    // Over the second button (x 50 to 94), well clear of the first.
+    menu.getBoundingClientRect = () => new DOMRect(70, 60, 200, 300);
+    document.body.append(menu);
+    await waitFor(() => expect(symbols()).toEqual(['chevron.backward']));
+    expect(states().slice(-1)[0].inert).toBe(true);
+    expect(web('Back')).toHaveAttribute(NATIVE_CONTROL_ATTR);
+    expect(web('Love')).not.toHaveAttribute(NATIVE_CONTROL_ATTR);
+    // It finds its place late.
+    menu.getBoundingClientRect = () => new DOMRect(70, 300, 200, 300);
+    menu.style.top = '300px';
+    await waitFor(() => expect(last()).toHaveLength(2));
+    menu.remove();
+    await waitFor(() => expect(states().slice(-1)[0].inert).toBe(false));
   });
 
   it('the player: accent play button, one glass for the footer; web again while a finger pulls it', async () => {

@@ -32,14 +32,17 @@ const CONTROLS = [
   '.mobile-player :is(.mobile-player__close, .mobile-player__play, .mobile-player__options-btn, .mobile-footer-btn)',
 ].join(',');
 
-/** lucide class → SF Symbol, and the one for a filled icon. */
+/**
+ * lucide class → SF Symbol, and the one for a filled icon. The two swap places when a menu or a
+ * sheet opens, so they should look alike: some icons are others on iOS (`IS_IOS`) for that.
+ */
 const SYMBOLS: Record<string, string | [string, string]> = {
   'chevron-left': 'chevron.backward',
   'chevron-down': 'chevron.down',
   'chevron-up': 'chevron.up',
   heart: ['heart', 'heart.fill'],
   ellipsis: 'ellipsis',
-  'hard-drive-download': 'arrow.down',
+  'arrow-down': 'arrow.down',
   check: 'checkmark',
   pencil: 'pencil',
   plus: 'plus',
@@ -47,10 +50,10 @@ const SYMBOLS: Record<string, string | [string, string]> = {
   'arrow-down-up': 'arrow.up.arrow.down',
   play: 'play.fill',
   pause: 'pause.fill',
-  'mic-vocal': 'quote.bubble',
+  'message-square-quote': 'quote.bubble',
   'monitor-speaker': 'hifispeaker.and.homepod',
   'sliders-horizontal': 'slider.horizontal.3',
-  'list-music': 'list.bullet',
+  list: 'list.bullet',
 };
 
 const ids = new WeakMap<Element, string>();

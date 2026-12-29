@@ -5,6 +5,7 @@ import { IS_IOS } from '@/lib/util/platform';
 import {
   controlsMoving, findControls, hideWebControls, runControl, type NativeControl,
 } from './nativeControls';
+import { closeMenus, guardMenus, openMenus } from './openMenus';
 
 /**
  * The phone layout's tab bar and mini player in the system's Liquid Glass (iOS 26 and later):
@@ -13,7 +14,8 @@ import {
  * they show and what their buttons do, and a tap on a native control runs exactly that. They
  * only turn invisible while the native side reports `bars:shown`, so they are the fallback below
  * iOS 26, and what shows under a sheet: native views lie above every web element, so the native
- * bars go away whenever anything covers the web ones.
+ * bars go away whenever anything covers the web ones. Under a menu only those it touches do;
+ * the others stay, without taking touches.
  *
  * The floating buttons (pinned page headers, the full-screen player's controls) work the same
  * way without publishing anything: `nativeControls.ts` finds them in the page.
@@ -50,15 +52,11 @@ interface Part<View> {
 /** On `<html>` while the native bars are on screen (`mobile-ios.css` hides the web ones). */
 export const NATIVE_BARS_ATTR = 'data-native-bars';
 
-/** Open menus and dialogs that may leave the bars uncovered: a tap beside them must close them. */
-const OVERLAYS = [
-  '.mobile-sheet-backdrop',
-  '.modal-overlay',
-  '.context-menu',
-  '[role="menu"]',
-  '[role="listbox"]',
-  '[aria-modal="true"]',
-].join(',');
+/** Sheets and dialogs dim the whole page, also where they leave the bars uncovered. */
+const OVERLAYS = ['.mobile-sheet-backdrop', '.modal-overlay', '[aria-modal="true"]'].join(',');
+
+/** Room a menu keeps to a native button: it fades in from a few pixels lower. */
+const MENU_MARGIN = 8;
 
 /** Position changes below this are not visible on a 300 px line. */
 const PROGRESS_STEP = 0.002;
@@ -104,12 +102,24 @@ function themeColor(css: string, fallback: string): string {
   return color;
 }
 
-function themeColors(): { accent: string; onAccent: string; dark: boolean } {
+/** `share` of `over` on `under`, all `#rrggbb`. */
+function mixColors(over: string, under: string, share: number): string {
+  const part = (color: string, at: number) => parseInt(color.slice(at, at + 2), 16);
+  return `#${[1, 3, 5].map(at => Math.round(part(over, at) * share + part(under, at) * (1 - share))
+    .toString(16).padStart(2, '0')).join('')}`;
+}
+
+function themeColors(): { accent: string; onAccent: string; surface: string; dark: boolean } {
   const style = getComputedStyle(document.documentElement);
+  const dark = style.colorScheme !== 'light';
+  const page = themeColor(style.getPropertyValue('--bg-app').trim(), dark ? '#000000' : '#ffffff');
+  const text = themeColor(style.getPropertyValue('--text-primary').trim(), '#ffffff');
   return {
     accent: themeColor(style.getPropertyValue('--accent').trim(), '#007aff'),
     onAccent: themeColor(style.getPropertyValue('--text-on-accent').trim(), '#ffffff'),
-    dark: style.colorScheme !== 'light',
+    // As `--mobile-glass-bg` in `mobile-ios.css`.
+    surface: dark ? mixColors(text, page, 0.18) : mixColors('#ffffff', page, 0.4),
+    dark,
   };
 }
 
@@ -157,19 +167,48 @@ function overlayOpen(): boolean {
     .some(element => element.checkVisibility?.() ?? true);
 }
 
+type Box = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
+
+function touches(menu: Box, box: Box): boolean {
+  return menu.left - MENU_MARGIN < box.right && menu.right + MENU_MARGIN > box.left
+    && menu.top - MENU_MARGIN < box.bottom && menu.bottom + MENU_MARGIN > box.top;
+}
+
+/** The buttons no menu lies over; those on one piece of glass go together. */
+function clearControls(found: NativeControl[], menus: readonly Box[]): NativeControl[] {
+  if (menus.length === 0) return found;
+  const under = found.filter(({ x, y, width, height }) => menus
+    .some(menu => touches(menu, { left: x, top: y, right: x + width, bottom: y + height })));
+  const groups = new Set(under.map(control => control.group).filter(group => group !== null));
+  return found.filter(control => !under.includes(control) && !(control.group && groups.has(control.group)));
+}
+
+// A menu finds its place after it is in the page.
+const menuPlaces = new MutationObserver(() => schedule());
+
 function flush(): void {
   frame = 0;
   if (!running) return;
   const root = document.documentElement;
   const free = !root.hasAttribute('data-mobile-selecting') && !overlayOpen();
-  const visible = free && !!tabs && uncovered(tabs) && uncovered(player);
+  const open = openMenus();
+  guardMenus(open.length > 0);
+  menuPlaces.disconnect();
+  for (const menu of open) menuPlaces.observe(menu, { attributes: true, attributeFilter: ['style'] });
+  const menus = open.map(menu => menu.getBoundingClientRect());
+  const besideMenus = [tabs, player].every(part => {
+    const box = part?.element?.getBoundingClientRect();
+    return !box || !menus.some(menu => touches(menu, box));
+  });
+  const visible = free && !!tabs && besideMenus && uncovered(tabs) && uncovered(player);
   // The web bars are back at once; they go again when the native ones report they are there.
   if (!visible) setShown(false);
-  controls = free && !controlsHeld ? findControls() : [];
+  controls = free && !controlsHeld ? clearControls(findControls(), menus) : [];
   hideWebControls(controls, null);
   const text = JSON.stringify({
     visible,
     folded: root.getAttribute('data-mobile-bars') === 'collapsed',
+    inert: open.length > 0,
     ...themeColors(),
     tabs: tabs?.view.tabs ?? [],
     active: tabs?.view.active ?? null,
@@ -211,9 +250,31 @@ export function holdNativeControls(held: boolean): void {
 interface Shown {
   bars: boolean;
   controls: string[];
+  /** Left edge and width of each native tab in turn; empty below iOS 26. */
+  tabs?: number[];
+}
+
+let tabPlaces: readonly number[] = [];
+
+/** Puts the web tabs where the native ones are (`mobile-ios.css`), for the moments they show. */
+function placeTabs(): void {
+  const nav = tabs?.element;
+  if (!nav || !tabs || tabPlaces.length !== tabs.view.tabs.length * 2) return;
+  const left = nav.getBoundingClientRect().left;
+  nav.setAttribute('data-native-places', '');
+  tabPlaces.forEach((value, i) => {
+    const tab = Math.floor(i / 2) + 1;
+    nav.style.setProperty(i % 2 ? `--tab-${tab}-width` : `--tab-${tab}-left`, `${i % 2 ? value : value - left}px`);
+  });
 }
 
 function runAction(action: string): void {
+  // Tapped in the moment before the native side knew of the menu: the tap only closes it. The
+  // `up` of the very tap that opened it does nothing.
+  if (openMenus().length > 0) {
+    if (!/^control:(down|up):/.test(action)) closeMenus();
+    return;
+  }
   if (runControl(action)) return;
   (tabs?.actions[action] ?? player?.actions[action])?.();
 }
@@ -231,6 +292,8 @@ export function startNativeBars(): () => void {
     // Late answers to a state that has been replaced by "hidden" must not hide the web bars.
     keep(await listen<Shown>('bars:shown', ({ payload }) => {
       setShown(payload.bars && lastSent.startsWith('{"visible":true'));
+      if (payload.tabs) tabPlaces = payload.tabs;
+      placeTabs();
       hideWebControls(controls, new Set(payload.controls));
     }));
     schedule();
@@ -262,6 +325,8 @@ export function startNativeBars(): () => void {
     frame = 0;
     nodes.disconnect();
     root.disconnect();
+    menuPlaces.disconnect();
+    guardMenus(false);
     document.removeEventListener('load', schedule, true);
     window.removeEventListener('resize', schedule);
     document.removeEventListener('animationend', settled, true);
@@ -291,6 +356,7 @@ export function useNativeTabs(view: NativeTabsView, actions: Actions, element: R
   useEffect(() => {
     if (!IS_IOS) return;
     tabs = { view, actions, element: element.current };
+    placeTabs();
     schedule();
   });
   useEffect(() => () => { tabs = null; schedule(); }, []);

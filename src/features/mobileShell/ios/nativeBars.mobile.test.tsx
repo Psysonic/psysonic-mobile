@@ -16,6 +16,7 @@ import { NATIVE_BARS_ATTR, startNativeBars } from './nativeBars';
 interface State {
   visible: boolean;
   folded: boolean;
+  inert: boolean;
   tabs: Array<{ id: string; label: string }>;
   active: string | null;
   player: { title: string; playing: boolean; extra: { kind: string } | null } | null;
@@ -106,6 +107,35 @@ describe('native bars', () => {
     window.removeEventListener(OPEN_SEARCH_EVENT, search);
   });
 
+  it('a native tap that comes just after a menu opened only closes the menu', async () => {
+    renderBars();
+    await nativeReady();
+    const menu = document.createElement('div');
+    menu.className = 'context-menu';
+    document.body.append(menu);
+    const close = vi.fn(() => menu.remove());
+    document.addEventListener('mousedown', close, { once: true });
+    act(() => emitTauriEvent('bars:action', 'control:up:c1'));
+    expect(close).not.toHaveBeenCalled();
+    act(() => emitTauriEvent('bars:action', 'tab:library'));
+    expect(close).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
+    act(() => emitTauriEvent('bars:action', 'tab:library'));
+    expect(screen.getByTestId('location')).toHaveTextContent('/library');
+  });
+
+  it('takes the places of the native tabs for the web ones', async () => {
+    const { container } = renderBars();
+    await waitFor(() => expect(last()?.visible).toBe(true));
+    const nav = container.querySelector<HTMLElement>('.mobile-tabbar__tabs')!;
+    act(() => emitTauriEvent('bars:shown', { bars: true, controls: [], tabs: [] }));
+    expect(nav).not.toHaveAttribute('data-native-places');
+    act(() => emitTauriEvent('bars:shown', { bars: true, controls: [], tabs: [25, 95, 100, 84, 164, 84, 229, 84, 293, 84] }));
+    expect(nav).toHaveAttribute('data-native-places');
+    expect(nav.style.getPropertyValue('--tab-1-left')).toBe('25px');
+    expect(nav.style.getPropertyValue('--tab-5-width')).toBe('84px');
+  });
+
   it('folded, a tap on the circle brings the tabs back and stays on the page', async () => {
     renderBars();
     await nativeReady();
@@ -152,6 +182,26 @@ describe('native bars', () => {
     await waitFor(() => expect(last().visible).toBe(false));
     document.elementFromPoint = before;
     box.mockRestore();
+  });
+
+  it('a menu on the bars sends them away, one beside them does not', async () => {
+    const { container } = renderBars();
+    await nativeReady();
+    const bar = container.querySelector<HTMLElement>('.mobile-tabbar__tabs')!;
+    bar.getBoundingClientRect = () => new DOMRect(21, 800, 360, 60);
+    const before = document.elementFromPoint;
+    document.elementFromPoint = () => bar;
+    const menu = document.createElement('div');
+    menu.className = 'context-menu';
+    menu.getBoundingClientRect = () => new DOMRect(100, 200, 286, 400);
+    document.body.append(menu);
+    await waitFor(() => expect(last()).toMatchObject({ inert: true, visible: true }));
+    menu.getBoundingClientRect = () => new DOMRect(100, 420, 286, 400);
+    menu.style.top = '420px';
+    await waitFor(() => expect(last().visible).toBe(false));
+    menu.remove();
+    await waitFor(() => expect(last()).toMatchObject({ inert: false, visible: true }));
+    document.elementFromPoint = before;
   });
 
   it('pages without the tab bar (player, login) have no native bars', async () => {

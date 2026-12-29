@@ -6,7 +6,8 @@
 //!   the floating buttons of the page with their places,
 //! - `bars:progress` (web → native): the playing position, 0 to 1,
 //! - `bars:shown` (native → web): whether the native bars are on screen, and which of the
-//!   buttons. What it does not name stays web: below iOS 26, or when anything here is missing,
+//!   buttons. What it does not name stays web: below iOS 26, or when anything here is missing.
+//!   Also where the tabs lie,
 //! - `bars:action` (native → web): a tap; the web layer runs what its own button runs.
 
 use std::ffi::{c_char, CStr};
@@ -69,22 +70,34 @@ fn hide() {
 }
 
 /// The answer to a `bars:state` (`GlassBars.swift`), on the main thread: the bars, and the ids
-/// of the buttons on screen, separated by commas.
+/// of the buttons on screen, separated by commas; `tabs` has the left edge and the width of
+/// each tab in turn.
 ///
 /// # Safety
-/// `controls` is null or a NUL-terminated UTF-8 string that stays valid for the call.
+/// Both strings are null or NUL-terminated UTF-8 that stays valid for the call.
 #[no_mangle]
-pub unsafe extern "C" fn psysonic_bars_shown(bars: bool, controls: *const c_char) {
-    let ids = if controls.is_null() {
-        String::new()
-    } else {
-        CStr::from_ptr(controls).to_string_lossy().into_owned()
+pub unsafe extern "C" fn psysonic_bars_shown(
+    bars: bool,
+    controls: *const c_char,
+    tabs: *const c_char,
+) {
+    let text = |list: *const c_char| {
+        if list.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(list).to_string_lossy().into_owned()
+        }
     };
+    let ids = text(controls);
     let controls: Vec<&str> = ids.split(',').filter(|id| !id.is_empty()).collect();
+    let tabs: Vec<f64> = text(tabs)
+        .split(',')
+        .filter_map(|n| n.parse().ok())
+        .collect();
     if let Some(app) = APP.get() {
         let _ = app.emit(
             "bars:shown",
-            serde_json::json!({ "bars": bars, "controls": controls }),
+            serde_json::json!({ "bars": bars, "controls": controls, "tabs": tabs }),
         );
     }
 }
