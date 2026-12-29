@@ -9,8 +9,10 @@ vi.mock('@/lib/api/audio', async importOriginal => ({
 import { executeRuntimeAction } from '@/config/shortcutActions';
 import { makeTrack } from '@/test/helpers/factories';
 import { resetAllStores } from '@/test/helpers/storeReset';
+import { handleAudioProgress } from './audioEventHandlers';
 import { playbackWanted } from './playbackWanted';
 import { usePlayerStore } from './playerStore';
+import { setSeekFallbackVisualTarget } from './seekFallbackState';
 
 const act = (name: 'play' | 'pause') => executeRuntimeAction(name, { navigate: () => {}, previewPolicy: 'ignore' });
 
@@ -40,4 +42,13 @@ describe('a song that waits for the network', () => {
     expect(audio.resume).not.toHaveBeenCalled();
     expect(usePlayerStore.getState().isPlaybackBuffering).toBe(true);
   });
+});
+
+it('a song that loads paused at the start of the app is not wanted', () => {
+  resetAllStores();
+  const track = makeTrack({ duration: 240 });
+  usePlayerStore.setState({ currentTrack: track, isPlaying: false, isPlaybackBuffering: false });
+  setSeekFallbackVisualTarget({ trackId: track.id, seconds: 208, setAtMs: Date.now() });
+  handleAudioProgress(0, 240, true);
+  expect(playbackWanted(usePlayerStore.getState())).toBe(false);
 });

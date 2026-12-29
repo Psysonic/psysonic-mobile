@@ -331,7 +331,10 @@ export function handleAudioProgress(
     );
     if (reconciled) return;
   }
-  const bufferingChanged = !store.currentRadio && store.isPlaybackBuffering !== buffering;
+  // Mobile: a song that loads paused (the app's start) is not one the listener waits for
+  // (`playbackWanted`); the player would tell the phone that it plays.
+  const loadsPaused = IS_MOBILE_SHELL && buffering && !store.isPlaying;
+  const bufferingChanged = !store.currentRadio && !loadsPaused && store.isPlaybackBuffering !== buffering;
   // Some backends can emit stale progress ticks shortly after pause/stop.
   // Ignoring them avoids reactivating UI redraw loops while transport is idle.
   const transportActive = store.isPlaying || store.currentRadio != null;
