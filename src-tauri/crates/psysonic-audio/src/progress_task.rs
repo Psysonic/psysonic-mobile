@@ -323,12 +323,12 @@ pub(crate) fn spawn_progress_task<E: ProgressEmitter>(
             // Phones only, where a song waits in a dead spot for as long as it lasts: the car, the
             // notification and the app show that it loads. See MOBILE.md "Deliberate differences".
             let starved = cfg!(any(target_os = "ios", target_os = "android"))
-                && starvation.update(
+                && (starvation.update(
                     samples_played.load(Ordering::Relaxed),
                     crate::input_wait::input_waited_within(Duration::from_millis(500)),
                     is_paused,
                     Instant::now(),
-                );
+                ) || (!is_paused && crate::input_wait::output_is_held(gen)));
             let buffering = !stream_playback_armed.load(Ordering::Relaxed) || seeking || starved;
 
             let now = Instant::now();

@@ -74,6 +74,7 @@ fn build_streaming_source_succeeds_for_synthetic_wav() {
         0, // no device channel count in tests: leave the source as it is
         None,
         false,
+        None,
     )
     .expect("build_streaming_source must succeed for a valid WAV decoder");
     assert_eq!(built.output_channels, 1);
@@ -101,6 +102,7 @@ fn offloaded_streaming_source_prepares_seek_before_callback_commit() {
         0,
         None,
         true,
+        None,
     )
     .expect("offloaded streaming source must build");
     let seek = built
@@ -143,6 +145,7 @@ fn offloaded_streaming_source_plays_to_the_end() {
         0,
         None,
         true,
+        None,
     )
     .expect("offloaded streaming source must build");
     let started = std::time::Instant::now();

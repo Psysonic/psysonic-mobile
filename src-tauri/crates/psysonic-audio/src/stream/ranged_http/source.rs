@@ -19,13 +19,15 @@ const OD_PREFETCH_WINDOW: u64 = 1024 * 1024;
 /// Begin the next sequential fetch early enough to absorb normal network
 /// variance while the decoder consumes the rest of the current window.
 const OD_PREFETCH_REMAINING: u64 = 768 * 1024;
+/// What is left of the last planned fetch when [`OnDemand::keep_ahead`] adds the next.
+const OD_KEEP_AHEAD_REMAINING: u64 = 256 * 1024;
 const OD_SEQUENTIAL_PREFETCH_BYTES: u64 = 64 * 1024;
 /// Forward gap (cursor ahead of the contiguous linear download) above which a
 /// read is treated as a *seek* and served by an on-demand HTTP Range fetch
 /// instead of waiting for the linear filler to catch up. Below it we assume
 /// ordinary read-ahead that the linear download will satisfy shortly, so we do
 /// not issue redundant range requests during normal (slightly starved) play.
-const OD_SEEK_GAP: u64 = 512 * 1024;
+pub(super) const OD_SEEK_GAP: u64 = 512 * 1024;
 /// Pause after a fetch that failed on every address of a phone: the reader asks again within
 /// milliseconds, for as long as the dead spot lasts.
 const OD_PHONE_RETRY_PAUSE: Duration = Duration::from_secs(1);
@@ -63,6 +65,8 @@ pub(crate) struct OnDemand {
     /// Active seek-priority fetches. The linear downloader yields while this is
     /// non-zero so a blocked decoder read does not compete with the cache fill.
     priority_fetches: Arc<AtomicUsize>,
+    /// All bytes these fetches brought in.
+    received: AtomicU64,
     http_headers: PlaybackHttpHeaders,
 }
 
@@ -90,6 +94,7 @@ impl OnDemand {
             plan: Mutex::new(RangePlan::default()),
             progress: AtomicU64::new(0),
             priority_fetches,
+            received: AtomicU64::new(0),
             http_headers,
         }
     }
@@ -99,7 +104,20 @@ impl OnDemand {
             .is_some_and(|covered| end <= covered)
     }
 
-    fn coverage_end(&self, start: u64) -> Option<u64> {
+    pub(super) fn received(&self) -> u64 {
+        self.received.load(Ordering::Relaxed)
+    }
+
+    /// Has the bytes from `loaded_to` on coming in without a pause: the next fetch is under way
+    /// before the last one ends.
+    pub(super) fn keep_ahead(self: &Arc<Self>, loaded_to: u64) {
+        let planned = self.planned_end(loaded_to).unwrap_or(loaded_to);
+        if planned.saturating_sub(loaded_to) < OD_KEEP_AHEAD_REMAINING {
+            self.request(planned, planned.saturating_add(OD_PREFETCH_WINDOW));
+        }
+    }
+
+    pub(super) fn coverage_end(&self, start: u64) -> Option<u64> {
         self.plan
             .lock()
             .unwrap()
@@ -213,6 +231,7 @@ impl OnDemand {
             let mut reached = false;
             for url in retry.urls() {
                 let progress_owner = Arc::clone(&me);
+                let mut counted = 0;
                 let fetched = ranged_write_http_range_with_progress(
                     &me.http,
                     url,
@@ -223,6 +242,10 @@ impl OnDemand {
                     &me.gen_arc,
                     &me.http_headers,
                     move |written| {
+                        progress_owner
+                            .received
+                            .fetch_add((written - counted) as u64, Ordering::Relaxed);
+                        counted = written;
                         if written > 0 {
                             progress_owner
                                 .record_filled(request_start, request_start + written as u64);

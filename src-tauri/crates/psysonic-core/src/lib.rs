@@ -15,6 +15,7 @@ pub mod navidrome_id_codec;
 pub mod path_guard;
 pub mod ports;
 pub mod server_http;
+pub mod song_line;
 pub mod track_analysis;
 pub mod track_enrichment;
 pub mod user_agent;

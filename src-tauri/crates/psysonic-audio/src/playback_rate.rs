@@ -9,6 +9,7 @@ use rodio::source::SeekError;
 use rodio::{ChannelCount, SampleRate, Source};
 
 use crate::preserve_worker::{PreserveOffload, StreamingSeekHandle};
+use crate::stream::Cushion;
 
 pub const STRATEGY_VARISPEED: u32 = 0;
 pub const STRATEGY_PRESERVE_PITCH: u32 = 1;
@@ -170,6 +171,7 @@ impl<S: Source<Item = f32> + Send + 'static> PlaybackRateSource<S> {
     pub(crate) fn new_permanent_offload(
         inner: S,
         atomics: PlaybackRateAtomics,
+        cushion: Option<Arc<Cushion>>,
     ) -> (Self, StreamingSeekHandle, Arc<AtomicBool>) {
         let base_sample_rate = inner.sample_rate();
         let base_channels = inner.channels();
@@ -179,6 +181,7 @@ impl<S: Source<Item = f32> + Send + 'static> PlaybackRateSource<S> {
             atomics.clone(),
             base_sample_rate.get(),
             base_channels.get(),
+            cushion,
         );
         let source = Self {
             inner: None,

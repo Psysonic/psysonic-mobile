@@ -29,6 +29,7 @@ import {
   localPlaybackOriginalVerifiedForUrl,
   resolvePlaybackUrlForTrack,
 } from '@/features/playback/utils/playback/resolvePlaybackUrl';
+import { maybePhonePreload } from '@/features/playback/store/phonePreload';
 import { requestGaplessChainPreload } from '@/features/playback/store/gaplessChainPreload';
 import { resolveGaplessSuccessor } from '@/features/playback/store/gaplessSuccessor';
 import {
@@ -550,6 +551,7 @@ export function handleAudioProgress(
   // Crossfade pre-buffer (next-track byte download + leading-silence probe).
   // Self-gating; also invoked right after a seek into the window (see seekAction).
   if (!albumGapless) maybeCrossfadeBytePreload(current_time, dur);
+  maybePhonePreload();
 
   const useGapless = gaplessEnabled || albumGapless;
   const shouldChainGapless = useGapless && remaining < 30 && remaining > 0;

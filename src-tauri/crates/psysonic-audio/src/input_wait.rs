@@ -54,6 +54,26 @@ impl Drop for OpeningStream {
     }
 }
 
+/// The generation whose song is held back until it can play through (0 = none).
+static HELD: AtomicU64 = AtomicU64::new(0);
+
+/// The song of `generation` plays silence while more of it loads. To the output watchdog that is
+/// the same as a reader without data.
+pub(crate) fn hold_output(generation: u64) {
+    HELD.store(generation, Ordering::SeqCst);
+    note_input_waiting();
+}
+
+/// The song of `generation` sounds, or is gone. A newer song keeps its hold.
+pub(crate) fn release_output(generation: u64) {
+    let _ = HELD.compare_exchange(generation, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+/// Whether the song of `generation` is held back.
+pub(crate) fn output_is_held(generation: u64) -> bool {
+    generation != 0 && HELD.load(Ordering::SeqCst) == generation
+}
+
 /// Time without a new sample, while the reader waits for data, after which a song counts as
 /// silent.
 const SILENT_AFTER: Duration = Duration::from_millis(1_500);

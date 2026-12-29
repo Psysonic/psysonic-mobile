@@ -50,12 +50,16 @@ pub(crate) enum PlayInput {
         /// `None` for a plain local file: it cannot be superseded mid-read, so
         /// EOF with nothing decoded there really is a broken file.
         superseded: Option<super::stream::GenerationGuard>,
+        /// Phones, a song that is still loading: holds it back until it can play through.
+        cushion: Option<Arc<super::stream::Cushion>>,
     },
     Streaming {
-        reader: AudioStreamReader,
+        reader: Box<dyn MediaSource>,
         format_hint: Option<String>,
         download_control: Arc<super::stream::StreamDownloadControl>,
         superseded: Option<super::stream::GenerationGuard>,
+        /// Phones, a song that is still loading: holds it back until it can play through.
+        cushion: Option<Arc<super::stream::Cushion>>,
     },
 }
 
@@ -231,6 +235,7 @@ fn open_local_file_input(
         random_access: true,
         mp4_probe_gate: None,
         superseded: None,
+        cushion: None,
     })
 }
 
@@ -402,7 +407,7 @@ async fn open_ranged_or_streaming_input(
         // Range instead of blocking until the linear filler reaches the target.
         // This is what makes seeking work on a still-downloading Opus/Ogg stream
         // (previously a contained no-op) without forcing a full pre-download.
-        let on_demand = Some(Arc::new(super::stream::OnDemand::new(
+        let on_demand = Arc::new(super::stream::OnDemand::new(
             audio_http_client(state),
             tokio::runtime::Handle::current(),
             ctx.url.to_string(),
@@ -412,7 +417,28 @@ async fn open_ranged_or_streaming_input(
             ctx.gen,
             priority_fetches,
             http_headers.clone(),
-        )));
+        ));
+        let read_to = Arc::new(AtomicU64::new(0));
+        let owner = super::stream::GenerationGuard {
+            gen: ctx.gen,
+            gen_arc: state.generation.clone(),
+        };
+        let cushion = super::stream::Cushion::for_playback(
+            || {
+                Arc::new(super::stream::RangedView {
+                    read_to: read_to.clone(),
+                    downloaded_to: downloaded_to.clone(),
+                    tail_ready: tail_ready.clone(),
+                    tail_filled_from: tail_filled_from.clone(),
+                    total_size: total,
+                    done: done.clone(),
+                    on_demand: on_demand.clone(),
+                })
+            },
+            &owner,
+            ctx.duration_hint,
+            url_stream_cap_kbps(ctx.url),
+        );
         let reader = RangedHttpSource {
             buf,
             downloaded_to,
@@ -423,20 +449,18 @@ async fn open_ranged_or_streaming_input(
             done,
             gen_arc: state.generation.clone(),
             gen: ctx.gen,
-            on_demand,
+            on_demand: Some(on_demand),
             sequential_read_end: None,
             sequential_read_bytes: 0,
             superseded_reported: false,
         };
         return Ok(Some(PlayInput::SeekableMedia {
-            reader: Box::new(reader),
+            reader: watched(Box::new(reader), read_to, cushion.is_some()),
             format_hint: stream_hint,
             tag: "ranged-stream",
             download_control: Some(download_control),
-            superseded: Some(super::stream::GenerationGuard {
-                gen: ctx.gen,
-                gen_arc: state.generation.clone(),
-            }),
+            superseded: Some(owner),
+            cushion,
             // The on-demand fetcher makes a seek-to-EOF during the probe cheap,
             // so Ogg can stay seekable through the probe (records its byte range
             // → real seeking) without forcing a full download.
@@ -451,11 +475,13 @@ async fn open_ranged_or_streaming_input(
         supports_range, total_size, stream_hint
     );
     let buffer_cap = total_size
+        .or_else(|| converted_song_bytes(ctx))
         .map(|n| n as usize)
         .unwrap_or(TRACK_STREAM_MIN_BUF_CAPACITY)
         .clamp(TRACK_STREAM_MIN_BUF_CAPACITY, TRACK_STREAM_MAX_BUF_CAPACITY);
     let rb = HeapRb::<u8>::new(buffer_cap);
     let (prod, cons) = rb.split();
+    let received = Arc::new(AtomicU64::new(0));
     let download_control = super::stream::StreamDownloadControl::new();
     let done = download_control.done.clone();
     state.stream_playback_armed.store(false, Ordering::SeqCst);
@@ -482,7 +508,27 @@ async fn open_ranged_or_streaming_input(
         analysis_seed_hold,
         http_headers,
         playback_armed,
+        received.clone(),
     ));
+    let read_to = Arc::new(AtomicU64::new(0));
+    let owner = super::stream::GenerationGuard {
+        gen: ctx.gen,
+        gen_arc: state.generation.clone(),
+    };
+    let cushion = super::stream::Cushion::for_playback(
+        || {
+            Arc::new(super::stream::RingView {
+                read_to: read_to.clone(),
+                received,
+                capacity: buffer_cap as u64,
+                total: ranged_total_size,
+                done: done.clone(),
+            })
+        },
+        &owner,
+        ctx.duration_hint,
+        url_stream_cap_kbps(ctx.url),
+    );
 
     let (_new_cons_tx, new_cons_rx) = std::sync::mpsc::channel::<HeapCons<u8>>();
     let reader = AudioStreamReader {
@@ -497,14 +543,35 @@ async fn open_ranged_or_streaming_input(
         pos: 0,
     };
     Ok(Some(PlayInput::Streaming {
-        reader,
+        reader: watched(Box::new(reader), read_to, cushion.is_some()),
         format_hint: stream_hint,
         download_control,
-        superseded: Some(super::stream::GenerationGuard {
-            gen: ctx.gen,
-            gen_arc: state.generation.clone(),
-        }),
+        superseded: Some(owner),
+        cushion,
     }))
+}
+
+/// Shows the cushion where the decoder reads; without one the reader stays as it is.
+fn watched(
+    reader: Box<dyn MediaSource>,
+    read_to: Arc<AtomicU64>,
+    has_cushion: bool,
+) -> Box<dyn MediaSource> {
+    if has_cushion {
+        Box::new(super::stream::WatchedReader::new(reader, read_to))
+    } else {
+        reader
+    }
+}
+
+/// Phones: room for all of a song the server converts on the way and sends without its size, or a
+/// slow line could never get ahead of it.
+fn converted_song_bytes(ctx: &PlayInputContext<'_>) -> Option<u64> {
+    if !cfg!(any(target_os = "ios", target_os = "android")) {
+        return None;
+    }
+    let kbps = f64::from(url_stream_cap_kbps(ctx.url).unwrap_or(320));
+    (ctx.duration_hint > 0.0).then_some((kbps * 125.0 * ctx.duration_hint * 1.1) as u64)
 }
 
 /// Pulled out of the format_hint extraction block in `audio_play` — strip the

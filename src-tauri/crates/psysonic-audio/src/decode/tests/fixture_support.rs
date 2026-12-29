@@ -164,6 +164,7 @@ fn decoded_frames_streaming(
         0, // no device channel count: leave the source as it is
         None,
         false,
+        None,
     )
     .expect("streaming source must build");
 

@@ -2,6 +2,7 @@
 //! background download tasks.
 //!
 //! Submodule layout:
+//! - `cushion`      — phones: holds a loading song back until it can play through
 //! - `icy`          — Shoutcast/Icecast inline-metadata state machine
 //! - `reader`       — `AudioStreamReader` (ringbuf → `std::io::Read` shim)
 //! - `local_file`   — `LocalFileSource` (file-backed, seekable)
@@ -9,6 +10,7 @@
 //! - `radio`        — radio session state + `radio_download_task`
 //! - `track_stream` — `track_download_task` (one-shot non-ranged HTTP)
 
+mod cushion;
 mod icy;
 mod local_file;
 mod mp4;
@@ -49,10 +51,12 @@ pub(crate) fn container_hint_is_aiff(hint: Option<&str>) -> bool {
     let Some(h) = hint else { return false };
     matches!(h.to_ascii_lowercase().as_str(), "aiff" | "aif" | "aifc")
 }
+pub(crate) use cushion::{line_is_free_for_next, Cushion, NextLoads, RingView, WatchedReader};
 pub(crate) use local_file::LocalFileSource;
 pub(crate) use radio::{radio_download_task, RadioLiveState, RadioSharedFlags};
 pub(crate) use ranged_http::{
-    open_stream, ranged_download_task, resume_stream, OnDemand, RangedHttpSource, StreamRetry,
+    open_stream, ranged_download_task, resume_stream, OnDemand, RangedHttpSource, RangedView,
+    StreamRetry,
 };
 pub(crate) use reader::AudioStreamReader;
 pub(crate) use track_stream::track_download_task;
