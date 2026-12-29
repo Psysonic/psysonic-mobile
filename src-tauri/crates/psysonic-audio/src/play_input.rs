@@ -23,7 +23,7 @@ use super::helpers::{
 };
 use super::stream::{
     ranged_download_task, track_download_task, AudioStreamReader, LocalFileSource,
-    RangedHttpSource, TRACK_READ_TIMEOUT_SECS, TRACK_STREAM_MAX_BUF_CAPACITY,
+    RangedHttpSource, TRACK_STALL_TIMEOUT_SECS, TRACK_STREAM_MAX_BUF_CAPACITY,
     TRACK_STREAM_MIN_BUF_CAPACITY,
 };
 
@@ -247,12 +247,14 @@ async fn open_ranged_or_streaming_input(
     if ctx.manual {
         retry.shorten_for_a_tap();
     }
+    let opening = crate::input_wait::OpeningStream::mark(ctx.gen);
     let response =
         super::stream::open_stream(&audio_http_client(state), &mut retry, &http_headers, || {
             state.generation.load(Ordering::SeqCst) == ctx.gen
         })
         .await
         .map_err(psysonic_core::log_sanitize::reqwest_error_text)?;
+    drop(opening);
     let Some(response) = response else {
         return Ok(None); // superseded
     };
@@ -484,10 +486,10 @@ async fn open_ranged_or_streaming_input(
 
     let (_new_cons_tx, new_cons_rx) = std::sync::mpsc::channel::<HeapCons<u8>>();
     let reader = AudioStreamReader {
-        read_timeout_secs: TRACK_READ_TIMEOUT_SECS,
+        read_timeout_secs: TRACK_STALL_TIMEOUT_SECS,
         cons: Mutex::new(cons),
         new_cons_rx: Mutex::new(new_cons_rx),
-        deadline: std::time::Instant::now() + Duration::from_secs(TRACK_READ_TIMEOUT_SECS),
+        deadline: std::time::Instant::now() + Duration::from_secs(TRACK_STALL_TIMEOUT_SECS),
         gen_arc: state.generation.clone(),
         gen: ctx.gen,
         source_tag: "track-stream",

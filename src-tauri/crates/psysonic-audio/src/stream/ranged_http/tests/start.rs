@@ -4,7 +4,7 @@ use std::time::Duration;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::super::retry::{open_stream, StreamRetry};
+use super::super::retry::{open_stream, resume_stream, StreamRetry};
 use crate::engine::PlaybackHttpHeaders;
 
 /// Answers 503 `failures` times, then with the song.
@@ -115,6 +115,68 @@ async fn the_desktop_asks_once() {
 #[test]
 fn a_tapped_song_gives_up_sooner() {
     let mut tapped = StreamRetry::patient(vec!["http://127.0.0.1/track".into()], waits(8));
+    tapped.shorten_for_a_tap();
+    assert_eq!(tapped.max_reconnects(), 4);
+}
+
+#[tokio::test]
+async fn the_next_song_waits_as_long_as_the_dead_spot_lasts() {
+    let gone = dead_address().await;
+    let asked = AtomicUsize::new(0);
+    let mut retry = StreamRetry::patient(vec![gone], waits(2)).then_every(Duration::from_millis(1));
+    let answer = open_stream(
+        &reqwest::Client::new(),
+        &mut retry,
+        &PlaybackHttpHeaders::default(),
+        // Far beyond the two waits, then the listener presses next.
+        || asked.fetch_add(1, Ordering::SeqCst) < 12,
+    )
+    .await;
+    assert!(matches!(answer, Ok(None)));
+}
+
+#[tokio::test]
+async fn a_song_the_server_cannot_serve_is_given_up() {
+    let home = server(100).await;
+    let mut retry = StreamRetry::patient(vec![format!("{}/track", home.uri())], waits(2))
+        .then_every(Duration::from_millis(1));
+    let response = open_stream(
+        &reqwest::Client::new(),
+        &mut retry,
+        &PlaybackHttpHeaders::default(),
+        || true,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(home.received_requests().await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_converted_stream_carries_on_behind_what_was_played() {
+    let home = server(2).await;
+    let mut retry = StreamRetry::patient(vec![format!("{}/track", home.uri())], waits(1))
+        .then_every(Duration::from_millis(1));
+    let mut reconnects = 0;
+    let resumed = resume_stream(
+        &reqwest::Client::new(),
+        &mut retry,
+        &PlaybackHttpHeaders::default(),
+        3,
+        &mut reconnects,
+        || true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(resumed.already_had, 3);
+    assert_eq!(reconnects, 3);
+}
+
+#[test]
+fn a_tapped_song_does_not_wait_without_an_end() {
+    let mut tapped = StreamRetry::patient(vec!["http://127.0.0.1/track".into()], waits(8))
+        .then_every(Duration::from_millis(1));
     tapped.shorten_for_a_tap();
     assert_eq!(tapped.max_reconnects(), 4);
 }

@@ -11,6 +11,10 @@ use crate::stream::TRACK_STREAM_MAX_RECONNECTS;
 /// or the way from Wi-Fi to mobile data, and well within the two minutes a decoder read waits.
 const PHONE_WAITS_MS: [u64; 8] = [200, 1_000, 2_000, 4_000, 8_000, 8_000, 8_000, 8_000];
 
+/// The gap between the attempts once these waits are used up. A song that has begun, or that the
+/// queue moved on to, keeps its place for as long as the dead spot lasts.
+const PHONE_LONG_WAIT_MS: u64 = 8_000;
+
 /// How many of these waits a song the listener picked gets, about seven seconds.
 const TAP_ATTEMPTS: usize = 4;
 
@@ -19,9 +23,11 @@ pub(crate) struct StreamRetry {
     urls: Vec<String>,
     current: usize,
     waits: Vec<Duration>,
+    /// Set: goes on asking at this pace after `waits`, until the song is no longer wanted.
+    then_every: Option<Duration>,
     /// Phone behaviour: also waits after a broken body, tries the other address, and takes a
     /// server error for a passing one.
-    pub(super) patient: bool,
+    pub(crate) patient: bool,
 }
 
 impl StreamRetry {
@@ -32,6 +38,7 @@ impl StreamRetry {
             let mut urls = vec![url.to_string()];
             urls.extend(headers.other_urls(url));
             Self::patient(urls, PHONE_WAITS_MS.map(Duration::from_millis).to_vec())
+                .then_every(Duration::from_millis(PHONE_LONG_WAIT_MS))
         } else {
             Self::quick(url)
         }
@@ -42,6 +49,7 @@ impl StreamRetry {
             urls: vec![url.to_string()],
             current: 0,
             waits: vec![Duration::from_millis(200); TRACK_STREAM_MAX_RECONNECTS as usize],
+            then_every: None,
             patient: false,
         }
     }
@@ -51,8 +59,14 @@ impl StreamRetry {
             urls,
             current: 0,
             waits,
+            then_every: None,
             patient: true,
         }
+    }
+
+    pub(super) fn then_every(mut self, gap: Duration) -> Self {
+        self.then_every = Some(gap);
+        self
     }
 
     pub(crate) fn url(&self) -> &str {
@@ -63,14 +77,18 @@ impl StreamRetry {
         &self.urls
     }
 
-    pub(super) fn max_reconnects(&self) -> u32 {
-        self.waits.len() as u32
+    pub(crate) fn max_reconnects(&self) -> u32 {
+        match self.then_every {
+            Some(_) => u32::MAX,
+            None => self.waits.len() as u32,
+        }
     }
 
     pub(super) fn wait_before(&self, reconnect: u32) -> Duration {
         self.waits
             .get(reconnect as usize)
             .copied()
+            .or(self.then_every)
             .unwrap_or_default()
     }
 
@@ -78,6 +96,7 @@ impl StreamRetry {
     /// time a tunnel takes.
     pub(crate) fn shorten_for_a_tap(&mut self) {
         self.waits.truncate(TAP_ATTEMPTS);
+        self.then_every = None;
     }
 
     /// The attempt failed: the next one goes to the next address.
@@ -120,11 +139,16 @@ pub(crate) async fn open_stream(
             .apply(retry.url(), client.get(retry.url()))
             .send()
             .await;
-        let passing = match &answer {
-            Ok(response) => retry.is_passing_failure(response.status()),
-            Err(_) => retry.patient,
+        // An answer that stays an error may be about this one song: only silence is worth waiting
+        // for without an end.
+        let (passing, attempts) = match &answer {
+            Ok(response) => (
+                retry.is_passing_failure(response.status()),
+                retry.waits.len() as u32,
+            ),
+            Err(_) => (retry.patient, retry.max_reconnects()),
         };
-        if !passing || attempt >= retry.max_reconnects() {
+        if !passing || attempt >= attempts {
             return answer.map(Some);
         }
         if !wanted() {
@@ -136,5 +160,62 @@ pub(crate) async fn open_stream(
         }
         attempt += 1;
         retry.next_address();
+    }
+}
+
+/// The rest of a stream that broke off.
+pub(crate) struct Resumed {
+    pub(crate) response: Response,
+    /// Bytes at its start that were played already: the server sent the song from the beginning.
+    pub(crate) already_had: u64,
+}
+
+/// Asks for the rest of a song after a break. A stream the server converts on the way knows no
+/// ranges, so it is asked for again and its known part left out. `None`: the song is over, or
+/// another one was chosen meanwhile. Phones only, see [`StreamRetry::for_playback`].
+pub(crate) async fn resume_stream(
+    client: &reqwest::Client,
+    retry: &mut StreamRetry,
+    headers: &PlaybackHttpHeaders,
+    downloaded: u64,
+    reconnects: &mut u32,
+    wanted: impl Fn() -> bool,
+) -> Option<Resumed> {
+    loop {
+        if *reconnects >= retry.max_reconnects() {
+            return None;
+        }
+        tokio::time::sleep(retry.wait_before(*reconnects)).await;
+        if !wanted() {
+            return None;
+        }
+        *reconnects += 1;
+        retry.next_address();
+        let mut request = client.get(retry.url());
+        if downloaded > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={downloaded}-"));
+        }
+        let Ok(response) = headers.apply(retry.url(), request).send().await else {
+            continue;
+        };
+        match response.status() {
+            StatusCode::PARTIAL_CONTENT => {
+                return Some(Resumed {
+                    response,
+                    already_had: 0,
+                })
+            }
+            StatusCode::OK => {
+                return Some(Resumed {
+                    response,
+                    already_had: downloaded,
+                })
+            }
+            status if retry.is_passing_failure(status) => continue,
+            status => {
+                crate::app_eprintln!("[audio] streaming reconnect returned {status}, stopping");
+                return None;
+            }
+        }
     }
 }

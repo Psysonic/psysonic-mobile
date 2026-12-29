@@ -20,8 +20,8 @@ use super::super::engine::PlaybackHttpHeaders;
 use super::super::helpers::{install_stream_completed_spill_if, stream_spill_file_paths};
 use super::super::state::{PreloadedTrack, StreamCompletedSpill};
 use super::{
-    maybe_arm_stream_playback, AnalysisSeedHoldGuard, StreamDownloadControl,
-    TRACK_STREAM_MAX_RECONNECTS, TRACK_STREAM_PROMOTE_MAX_BYTES,
+    maybe_arm_stream_playback, resume_stream, AnalysisSeedHoldGuard, StreamDownloadControl,
+    StreamRetry, TRACK_STREAM_MAX_RECONNECTS, TRACK_STREAM_PROMOTE_MAX_BYTES,
 };
 
 struct LegacySpillCapture {
@@ -139,12 +139,35 @@ pub(crate) async fn track_download_task(
     let mut downloaded: u64 = 0;
     let mut reconnects: u32 = 0;
     let mut next_response: Option<reqwest::Response> = Some(initial_response);
+    let mut retry = StreamRetry::for_playback(&url, &http_headers);
+    // Bytes of the response at hand that a phone has already played.
+    let mut already_had: u64 = 0;
     let mut capture: Vec<u8> = Vec::new();
     let mut capture_over_limit = false;
     let mut spill_capture: Option<LegacySpillCapture> = None;
     'outer: loop {
         let response = if let Some(r) = next_response.take() {
             r
+        } else if retry.patient {
+            let resumed = resume_stream(
+                &http_client,
+                &mut retry,
+                &http_headers,
+                downloaded,
+                &mut reconnects,
+                || gen_arc.load(Ordering::SeqCst) == gen,
+            )
+            .await;
+            let Some(resumed) = resumed else {
+                if gen_arc.load(Ordering::SeqCst) != gen {
+                    done.store(true, Ordering::SeqCst);
+                } else {
+                    download_control.mark_ended_without_reusable_bytes();
+                }
+                return;
+            };
+            already_had = resumed.already_had;
+            resumed.response
         } else {
             let mut req = http_client.get(&url);
             if downloaded > 0 {
@@ -169,7 +192,10 @@ pub(crate) async fn track_download_task(
                 }
             }
         };
-        if downloaded > 0 && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        if downloaded > 0
+            && already_had == 0
+            && response.status() != reqwest::StatusCode::PARTIAL_CONTENT
+        {
             crate::app_eprintln!(
                 "[audio] streaming reconnect returned {}, expected 206 for range resume",
                 response.status()
@@ -198,7 +224,7 @@ pub(crate) async fn track_download_task(
             let chunk = match chunk {
                 Ok(c) => c,
                 Err(e) => {
-                    if reconnects >= TRACK_STREAM_MAX_RECONNECTS {
+                    if reconnects >= retry.max_reconnects() {
                         crate::app_eprintln!(
                             "[audio] streaming download error after {} reconnects: {}",
                             reconnects,
@@ -207,19 +233,26 @@ pub(crate) async fn track_download_task(
                         download_control.mark_ended_without_reusable_bytes();
                         return;
                     }
-                    reconnects += 1;
+                    if !retry.patient {
+                        reconnects += 1;
+                    }
                     crate::app_eprintln!(
                         "[audio] streaming download error (attempt {}/{}): {} — reconnecting",
                         reconnects,
-                        TRACK_STREAM_MAX_RECONNECTS,
+                        retry.max_reconnects(),
                         e
                     );
                     next_response = None;
                     continue 'outer;
                 }
             };
-            reconnects = 0;
-            let mut offset = 0;
+            // Only new bytes prove that the way is free again.
+            let known = already_had.min(chunk.len() as u64);
+            already_had -= known;
+            let mut offset = known as usize;
+            if offset < chunk.len() {
+                reconnects = 0;
+            }
             while offset < chunk.len() {
                 if gen_arc.load(Ordering::SeqCst) != gen {
                     done.store(true, Ordering::SeqCst);

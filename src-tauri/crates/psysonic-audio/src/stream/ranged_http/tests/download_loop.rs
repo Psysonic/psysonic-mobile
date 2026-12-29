@@ -401,6 +401,17 @@ async fn run_broken_download(
     total_header: usize,
     waits: usize,
 ) -> (usize, RangedHttpLoopOutcome, bool) {
+    run_broken_download_with(failures, total_header, |urls| {
+        StreamRetry::patient(urls, vec![Duration::from_millis(5); waits])
+    })
+    .await
+}
+
+async fn run_broken_download_with(
+    failures: usize,
+    total_header: usize,
+    retry: impl FnOnce(Vec<String>) -> StreamRetry,
+) -> (usize, RangedHttpLoopOutcome, bool) {
     let body: Vec<u8> = (0u8..200).cycle().take(8192).collect();
     let home = breaking_server(body.len(), body[..3000].to_vec()).await;
     let away = MockServer::start().await;
@@ -419,10 +430,7 @@ async fn run_broken_download(
     let client = reqwest::Client::new();
     let initial = client.get(&home).send().await.unwrap();
     let (buf, dl, gen_arc) = loop_state(body.len());
-    let retry = StreamRetry::patient(
-        vec![home, format!("{}/track", away.uri())],
-        vec![Duration::from_millis(5); waits],
-    );
+    let retry = retry(vec![home, format!("{}/track", away.uri())]);
     let (downloaded, outcome) = ranged_http_download_loop_with(
         client,
         retry,
@@ -457,7 +465,18 @@ async fn a_phone_outlasts_a_server_that_is_away_for_a_while() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_gives_up_after_its_attempts() {
+async fn a_song_that_broke_off_waits_as_long_as_the_dead_spot_lasts() {
+    let (_, outcome, intact) = run_broken_download_with(12, 8192, |urls| {
+        StreamRetry::patient(urls, vec![Duration::from_millis(5); 2])
+            .then_every(Duration::from_millis(5))
+    })
+    .await;
+    assert_eq!(outcome, RangedHttpLoopOutcome::Completed);
+    assert!(intact);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bounded_retry_gives_up_after_its_attempts() {
     let (downloaded, outcome, _) = run_broken_download(100, 8192, 4).await;
     assert_eq!(outcome, RangedHttpLoopOutcome::Aborted);
     assert_eq!(downloaded, 3000);

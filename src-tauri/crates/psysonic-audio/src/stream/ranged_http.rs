@@ -12,7 +12,7 @@ mod retry;
 mod source;
 
 pub(crate) use downloader::ranged_download_task;
-pub(crate) use retry::{open_stream, StreamRetry};
+pub(crate) use retry::{open_stream, resume_stream, StreamRetry};
 pub(crate) use source::{OnDemand, RangedHttpSource};
 
 #[cfg(test)]

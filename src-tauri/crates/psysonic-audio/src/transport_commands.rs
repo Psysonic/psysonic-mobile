@@ -87,6 +87,9 @@ fn finish_failed_seek(
 pub fn audio_pause(fade_secs: Option<f32>, state: State<'_, AudioEngine>) {
     cancel_sink_volume_ramp();
     cancel_transport_sink_volume_ramp();
+    if cfg!(any(target_os = "ios", target_os = "android")) && stop_waiting_for_a_stream(&state) {
+        return;
+    }
     let fade_secs = sanitize_pause_resume_fade_secs(fade_secs);
     if let Some(fade_secs) = fade_secs {
         let sink = {
@@ -253,6 +256,34 @@ fn sanitize_pause_resume_fade_secs(fade_secs: Option<f32>) -> Option<f32> {
     fade_secs
         .filter(|secs| secs.is_finite() && *secs > 0.0)
         .map(|secs| secs.clamp(0.1, 2.0))
+}
+
+/// Pause while the next song still waits for its server, which on a phone lasts as long as the
+/// dead spot does: gives the start up, or the music would set in on its own later. Play then
+/// loads the song anew. The desktop asks once and never waits here.
+/// See MOBILE.md "Deliberate differences".
+fn stop_waiting_for_a_stream(state: &AudioEngine) -> bool {
+    let generation = state.generation.load(Ordering::SeqCst);
+    if !crate::input_wait::OpeningStream::is_waiting(generation)
+        || state
+            .generation
+            .compare_exchange(
+                generation,
+                generation + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            )
+            .is_err()
+    {
+        return false;
+    }
+    let mut current = state.current.lock().unwrap();
+    if let Some(sink) = current.sink.take() {
+        sink.stop();
+    }
+    current.play_started = None;
+    current.paused_at = None;
+    true
 }
 
 fn pause_current_sink(state: &AudioEngine) {
@@ -573,7 +604,22 @@ pub async fn audio_seek(seconds: f64, state: State<'_, AudioEngine>) -> Result<(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::engine::PendingSeekState;
+    use crate::input_wait::OpeningStream;
+    use crate::stream_idle::tests::minimal_engine;
+
+    #[test]
+    fn pause_gives_up_a_song_that_still_waits_for_its_server() {
+        let engine = minimal_engine();
+        engine.generation.store(8_101, Ordering::SeqCst);
+        let waiting = OpeningStream::mark(8_101);
+        assert!(stop_waiting_for_a_stream(&engine));
+        // The start sees a newer generation and ends without a sound.
+        assert_eq!(engine.generation.load(Ordering::SeqCst), 8_102);
+        drop(waiting);
+        assert!(!stop_waiting_for_a_stream(&engine));
+    }
 
     #[test]
     fn latest_seek_can_finish_its_pending_state() {

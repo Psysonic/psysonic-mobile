@@ -52,7 +52,7 @@ pub(crate) fn container_hint_is_aiff(hint: Option<&str>) -> bool {
 pub(crate) use local_file::LocalFileSource;
 pub(crate) use radio::{radio_download_task, RadioLiveState, RadioSharedFlags};
 pub(crate) use ranged_http::{
-    open_stream, ranged_download_task, OnDemand, RangedHttpSource, StreamRetry,
+    open_stream, ranged_download_task, resume_stream, OnDemand, RangedHttpSource, StreamRetry,
 };
 pub(crate) use reader::AudioStreamReader;
 pub(crate) use track_stream::track_download_task;
@@ -228,6 +228,12 @@ pub(crate) const RADIO_READ_TIMEOUT_SECS: u64 = 15;
 /// On-demand tracks (`track-stream`, `RangedHttpSource`): allow long gaps while a
 /// large file is still downloading (format probe may read/seek ahead of the filler).
 pub(crate) const TRACK_READ_TIMEOUT_SECS: u64 = 120;
+/// How long a read inside a song waits for data. On a phone the download goes on asking until the
+/// dead spot is over, so the song must not end before it does; a skip ends the wait at once.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(crate) const TRACK_STALL_TIMEOUT_SECS: u64 = 24 * 60 * 60;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) const TRACK_STALL_TIMEOUT_SECS: u64 = TRACK_READ_TIMEOUT_SECS;
 /// HTTP track paths (`AudioStreamReader`, `RangedHttpSource`): minimum linear
 /// download before audible playback and seekbar progress (demux probe may read
 /// far ahead of the play cursor).

@@ -8,7 +8,7 @@ use symphonia::core::io::MediaSource;
 use super::range_task::ranged_write_http_range_with_progress;
 use super::retry::StreamRetry;
 use crate::engine::PlaybackHttpHeaders;
-use crate::stream::{RADIO_YIELD_MS, TRACK_READ_TIMEOUT_SECS};
+use crate::stream::{RADIO_YIELD_MS, TRACK_STALL_TIMEOUT_SECS};
 
 /// Minimum bytes fetched per on-demand Range request. A seek often triggers a
 /// short read; fetching a window amortizes the HTTP round-trip and lets the few
@@ -26,6 +26,9 @@ const OD_SEQUENTIAL_PREFETCH_BYTES: u64 = 64 * 1024;
 /// ordinary read-ahead that the linear download will satisfy shortly, so we do
 /// not issue redundant range requests during normal (slightly starved) play.
 const OD_SEEK_GAP: u64 = 512 * 1024;
+/// Pause after a fetch that failed on every address of a phone: the reader asks again within
+/// milliseconds, for as long as the dead spot lasts.
+const OD_PHONE_RETRY_PAUSE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct RangePlan {
@@ -207,6 +210,7 @@ impl OnDemand {
             let end_inclusive = want_end.saturating_sub(1);
             // One address on the desktop; a phone may have left the network of the first.
             let retry = StreamRetry::for_playback(&me.url, &me.http_headers);
+            let mut reached = false;
             for url in retry.urls() {
                 let progress_owner = Arc::clone(&me);
                 let fetched = ranged_write_http_range_with_progress(
@@ -227,9 +231,14 @@ impl OnDemand {
                     },
                 )
                 .await;
-                if fetched.is_ok() || me.gen_arc.load(Ordering::SeqCst) != me.gen {
+                reached = fetched.is_ok() || me.gen_arc.load(Ordering::SeqCst) != me.gen;
+                if reached {
                     break;
                 }
+            }
+            me.priority_fetches.fetch_sub(1, Ordering::AcqRel);
+            if !reached && retry.patient {
+                tokio::time::sleep(OD_PHONE_RETRY_PAUSE).await;
             }
             // Drop the reservation either way so a failed fetch can be retried.
             me.plan
@@ -240,7 +249,6 @@ impl OnDemand {
                     !(range_start == request_start && range_end == want_end)
                 });
             me.progress.fetch_add(1, Ordering::SeqCst);
-            me.priority_fetches.fetch_sub(1, Ordering::AcqRel);
         });
     }
 }
@@ -337,7 +345,7 @@ impl Read for RangedHttpSource {
         }
         let target_end = self.pos + max_read as u64;
 
-        let stall_timeout = Duration::from_secs(TRACK_READ_TIMEOUT_SECS);
+        let stall_timeout = Duration::from_secs(TRACK_STALL_TIMEOUT_SECS);
         let mut deadline = Instant::now() + stall_timeout;
         let mut last_dl_seen = self.downloaded_to.load(Ordering::Relaxed) as u64;
         let mut last_od_seen = self
