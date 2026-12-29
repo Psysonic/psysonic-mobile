@@ -133,10 +133,41 @@ class PsysonicRulesTest {
     assertEquals(portrait, orientation(smallestWidthDp = PsysonicRules.LARGE_SCREEN_DP - 1, landscapeAllowed = false))
   }
 
+  // ── The car, connected or gone.
+
+  @Test
+  fun theCarIsGoneOnceAndroidSaysSoThoughItsListsAreStillServed() {
+    val car = PsysonicRules.CarPresence()
+    car.browsing = true
+    car.onType(2)
+    assertEquals(true, car.connected)
+    car.onType(0)
+    assertEquals(false, car.connected)
+    // The next drive may use the same service.
+    car.onType(2)
+    assertEquals(true, car.connected)
+  }
+
+  @Test
+  fun aCarThatReadsTheListsCountsWhereAndroidNeverSaysAnything() {
+    val car = PsysonicRules.CarPresence()
+    car.onType(0)
+    assertEquals(false, car.connected)
+    car.browsing = true
+    assertEquals(true, car.connected)
+  }
+
+  @Test
+  fun aPhoneInACarThatDoesNotShowPsysonicKeepsItsSettings() {
+    val car = PsysonicRules.CarPresence()
+    car.onType(2)
+    assertEquals(false, car.connected)
+  }
+
   // ── The car player when a song fails.
 
-  private fun step(passing: Boolean = true, retries: Int = 0, skips: Int = 0, hasNext: Boolean = true) =
-    PsysonicRules.carErrorStep(passing, retries, skips, hasNext)
+  private fun step(passing: Boolean = true, retries: Int = 0, skips: Int = 0, hasNext: Boolean = true, noAnswer: Boolean = false) =
+    PsysonicRules.carErrorStep(passing, retries, skips, hasNext, noAnswer)
 
   @Test
   fun aNetworkErrorTriesTheSameSongAgainWithGrowingWaits() {
@@ -152,6 +183,13 @@ class PsysonicRulesTest {
     assertEquals(PsysonicRules.CarErrorStep.Skip, step(retries = given, skips = 2))
     assertEquals(PsysonicRules.CarErrorStep.Stop, step(retries = given, skips = 3))
     assertEquals(PsysonicRules.CarErrorStep.Stop, step(retries = given, hasNext = false))
+  }
+
+  @Test
+  fun aSongWaitsForTheNetworkAsLongAsItIsAway() {
+    val longest = PsysonicRules.CarErrorStep.Retry(PsysonicRules.CAR_RETRY_WAITS_MS.last())
+    assertEquals(longest, step(retries = PsysonicRules.CAR_RETRY_WAITS_MS.size, noAnswer = true))
+    assertEquals(longest, step(retries = 5_000, hasNext = false, noAnswer = true))
   }
 
   @Test

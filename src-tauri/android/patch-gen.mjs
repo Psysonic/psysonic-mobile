@@ -29,6 +29,8 @@ const manifestFile = join(appDir, 'src', 'main', 'AndroidManifest.xml');
 const packageDir = join(appDir, 'src', 'main', 'java', 'dev', 'psysonic', 'player');
 
 const ANDROIDX_MEDIA = 'androidx.media:media:1.7.0';
+/** `CarConnection`: whether the phone is in a car right now. */
+const CAR_APP = 'androidx.car.app:app:1.7.0';
 const MEDIA3_EXOPLAYER = 'androidx.media3:media3-exoplayer:1.11.1';
 // Android TV build only (see TV_BUILD). The template's Kotlin (1.9.25) is too old for current
 // Compose; the TV build raises it to the last line that still takes the Tauri plugins'
@@ -407,6 +409,7 @@ gradle = gradle.replace(depsOpen, match => `${tagged(`repositories {
 `)}${match}${tagged(`    implementation("rustls:rustls-platform-verifier:${verifier.version}")
     implementation("${ANDROIDX_MEDIA}")
     implementation("com.google.android.gms:play-services-cast-framework:22.0.0")
+    implementation("${CAR_APP}")
     implementation("${MEDIA3_EXOPLAYER}")`)}`);
 
 // The car player streams through Android's own HTTP stack, which refuses plain http in a

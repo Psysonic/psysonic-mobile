@@ -34,6 +34,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.car.app.connection.CarConnection
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONObject
@@ -594,24 +595,44 @@ object PsysonicMedia {
   }
 
   /**
-   * Android Auto is browsing (PsysonicAutoService is bound). The phone shows the car screen,
+   * Android Auto is there and reads the lists (`PsysonicRules.CarPresence`). The phone shows the car screen,
    * so Psysonic sits in the background with its web view paused, and a list that needs the
    * page's timers (an album, a playlist) would never answer. While the car is there the web
    * view stays running, as it does while music plays.
    */
   @Volatile private var carConnected = false
 
-  fun onCarConnected(connected: Boolean) {
+  private val car = PsysonicRules.CarPresence()
+  /** Android's own word on the car. Watched from the first car on, for as long as the process lives. */
+  private var carConnection: CarConnection? = null
+
+  /** The car started or stopped reading the lists (PsysonicAutoService). */
+  fun onCarBrowsing(ctx: Context, browsing: Boolean) {
     main.post {
-      carConnected = connected
-      // The car has its own EQ: the web view keeps ours out while it is there (androidCarEq.ts).
-      webView?.evaluateJavascript(
-        "window.__psyCarConnected && window.__psyCarConnected($connected)",
-        null,
-      )
-      refreshPlaybackState()
-      applyWebAwake()
+      car.browsing = browsing
+      if (carConnection == null) {
+        carConnection = CarConnection(ctx.applicationContext).also {
+          it.type.observeForever { type ->
+            car.onType(type)
+            updateCarConnected()
+          }
+        }
+      }
+      updateCarConnected()
     }
+  }
+
+  private fun updateCarConnected() {
+    if (car.connected == carConnected) return
+    carConnected = car.connected
+    android.util.Log.i("PsysonicAuto", "car ${if (carConnected) "connected" else "gone"}")
+    // The car has its own EQ: the web view keeps ours out while it is there (androidCarEq.ts).
+    webView?.evaluateJavascript(
+      "window.__psyCarConnected && window.__psyCarConnected($carConnected)",
+      null,
+    )
+    refreshPlaybackState()
+    applyWebAwake()
   }
 
   private fun keepWebAwake() = playing || carConnected || downloading
@@ -638,6 +659,9 @@ object PsysonicMedia {
 
   private fun playbackState(state: Int, positionMs: Long, speed: Float, updatedAt: Long): PlaybackStateCompat {
     val builder = PlaybackStateCompat.Builder().setActions(ACTIONS).setState(state, positionMs, speed, updatedAt)
+    if (state == PlaybackStateCompat.STATE_ERROR) {
+      builder.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, errorText)
+    }
     val ctx = appContext
     // The app's own buttons; the car player (app closed) has none of their state.
     if (carConnected && ctx != null && webReady()) {
@@ -827,7 +851,32 @@ object PsysonicMedia {
     if (heldBackMetadata == null) setMetadata(json)
   }
 
-  private fun webPlayback(isPlaying: Boolean, positionMs: Long) {
+  // ── A song that cannot be played, said on the car's screen: the driver does not see the app's
+  // own message on the phone.
+  private var errorText = ""
+  private const val ERROR_SHOWN_MS = 8_000L
+
+  /** Back to the paused song, whose Play button the message covers. */
+  private val endError = Runnable {
+    val s = session ?: return@Runnable
+    val current = s.controller.playbackState ?: return@Runnable
+    if (current.state != PlaybackStateCompat.STATE_ERROR) return@Runnable
+    s.setPlaybackState(
+      playbackState(PlaybackStateCompat.STATE_PAUSED, current.position, 0f, SystemClock.elapsedRealtime()),
+    )
+  }
+
+  fun showError(message: String) {
+    val s = session ?: return
+    if (!carConnected || message.isEmpty()) return
+    errorText = message
+    val position = s.controller.playbackState?.position ?: 0
+    s.setPlaybackState(playbackState(PlaybackStateCompat.STATE_ERROR, position, 0f, SystemClock.elapsedRealtime()))
+    main.removeCallbacks(endError)
+    main.postDelayed(endError, ERROR_SHOWN_MS)
+  }
+
+  private fun webPlayback(isPlaying: Boolean, positionMs: Long, buffering: Boolean) {
     when (PsysonicRules.webReport(PsysonicCarPlayer.active, isPlaying)) {
       PsysonicRules.WebReport.Ignore -> return
       PsysonicRules.WebReport.StopCarPlayer -> PsysonicCarPlayer.stop()
@@ -835,7 +884,7 @@ object PsysonicMedia {
     }
     heldBackMetadata?.let(::setMetadata)
     heldBackMetadata = null
-    setPlayback(isPlaying, positionMs)
+    setPlayback(isPlaying, positionMs, buffering)
   }
 
   /** The TV's native radio: a station plays through the web view's audio element. */
@@ -1105,8 +1154,14 @@ object PsysonicMedia {
     }
 
     @JavascriptInterface
-    fun setPlayback(isPlaying: Boolean, positionSecs: Double) {
-      main.post { runCatching { PsysonicMedia.webPlayback(isPlaying, (positionSecs * 1000).toLong()) } }
+    fun setPlayback(isPlaying: Boolean, positionSecs: Double, buffering: Boolean) {
+      main.post { runCatching { PsysonicMedia.webPlayback(isPlaying, (positionSecs * 1000).toLong(), buffering) } }
+    }
+
+    /** A song that cannot be played; `message` is shown in the car. */
+    @JavascriptInterface
+    fun setPlaybackError(message: String) {
+      main.post { runCatching { PsysonicMedia.showError(message) } }
     }
 
     @JavascriptInterface

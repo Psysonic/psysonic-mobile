@@ -75,7 +75,7 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
 
   override fun onDestroy() {
     if (current === this) current = null
-    if (carBrowsing) PsysonicMedia.onCarConnected(false)
+    if (carBrowsing) PsysonicMedia.onCarBrowsing(applicationContext, false)
     PsysonicMedia.closeCarLibrary(applicationContext)
     super.onDestroy()
   }
@@ -90,7 +90,7 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
     if (!trusted(clientPackageName, clientUid)) return BrowserRoot(EMPTY_ROOT, null)
     if (!recent && clientPackageName in CAR_CLIENTS && !carBrowsing) {
       carBrowsing = true
-      PsysonicMedia.onCarConnected(true)
+      PsysonicMedia.onCarBrowsing(applicationContext, true)
     }
     return BrowserRoot(ROOT, Bundle().apply {
       putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)

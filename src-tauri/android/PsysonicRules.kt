@@ -72,6 +72,29 @@ object PsysonicRules {
       else -> portrait
     }
 
+  /**
+   * Whether the car counts as connected: it reads the lists (`browsing`) and Android does not
+   * say it is gone. The service that serves the lists can outlive the drive (other clients keep
+   * it), and then the phone kept the car's settings. Without a word from Android so far (an
+   * Android Auto too old to tell), browsing alone decides.
+   */
+  class CarPresence {
+    var browsing = false
+    private var type = CAR_NOT_CONNECTED
+    private var told = false
+
+    /** `CarConnection.CONNECTION_TYPE_*`. */
+    fun onType(next: Int) {
+      type = next
+      if (next != CAR_NOT_CONNECTED) told = true
+    }
+
+    val connected: Boolean get() = browsing && (type != CAR_NOT_CONNECTED || !told)
+  }
+
+  /** `CarConnection.CONNECTION_TYPE_NOT_CONNECTED`. */
+  private const val CAR_NOT_CONNECTED = 0
+
   // ── The car's own player (PsysonicCarPlayer).
 
   sealed interface CarErrorStep {
@@ -81,15 +104,23 @@ object PsysonicRules {
     data object Stop : CarErrorStep
   }
 
-  /** Waits before the same song is tried again: about 30 s, enough for a tunnel or a change of network. */
+  /** Waits before the same song is tried again: about 30 s in all, enough for a tunnel or a change of network. */
   val CAR_RETRY_WAITS_MS = listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
 
   /** Songs skipped in a row before the player gives up: without a network it raced through the whole queue. */
   private const val CAR_MAX_SKIPS = 3
 
-  /** What follows a failed song; `retries` and `skips` count since music was last heard. */
-  fun carErrorStep(passing: Boolean, retries: Int, skips: Int, hasNext: Boolean): CarErrorStep {
-    val wait = if (passing) CAR_RETRY_WAITS_MS.getOrNull(retries) else null
+  /**
+   * What follows a failed song; `retries` and `skips` count since music was last heard.
+   * `noAnswer`: nothing answered at all, a dead spot. The song then keeps its place for as long
+   * as that lasts; a server that answers with an error gets the waits above and no more.
+   */
+  fun carErrorStep(passing: Boolean, retries: Int, skips: Int, hasNext: Boolean, noAnswer: Boolean): CarErrorStep {
+    val wait = when {
+      !passing -> null
+      noAnswer -> CAR_RETRY_WAITS_MS.getOrElse(retries) { CAR_RETRY_WAITS_MS.last() }
+      else -> CAR_RETRY_WAITS_MS.getOrNull(retries)
+    }
     return when {
       wait != null -> CarErrorStep.Retry(wait)
       hasNext && skips < CAR_MAX_SKIPS -> CarErrorStep.Skip

@@ -260,7 +260,13 @@ object PsysonicCarPlayer {
       val status = generateSequence<Throwable>(error) { it.cause }
         .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
       val passing = PsysonicRules.passingFailure(error.errorCode, status)
-      when (val step = PsysonicRules.carErrorStep(passing, retries, skips, p.hasNextMediaItem())) {
+      // Paused meanwhile: nothing is asked for any more, and Play tries again.
+      val step = if (!p.playWhenReady) {
+        PsysonicRules.CarErrorStep.Stop
+      } else {
+        PsysonicRules.carErrorStep(passing, retries, skips, p.hasNextMediaItem(), noAnswer = status == null)
+      }
+      when (step) {
         is PsysonicRules.CarErrorStep.Retry -> {
           retries++
           // A station goes on live, a song from where it stopped.
@@ -275,10 +281,22 @@ object PsysonicCarPlayer {
           p.prepare()
         }
         // The queue stays, and Play tries again.
-        PsysonicRules.CarErrorStep.Stop -> p.pause()
+        PsysonicRules.CarErrorStep.Stop -> {
+          val gaveUp = p.playWhenReady
+          p.pause()
+          report()
+          if (gaveUp) sayFailed()
+          return
+        }
       }
       report()
     }
+  }
+
+  private fun sayFailed() {
+    val entry = player?.let { queue.getOrNull(it.currentMediaItemIndex) } ?: return
+    val title = if (radio) entry.optString("name") else entry.optJSONObject("track")?.optString("title")
+    appContext?.let { PsysonicMedia.showError(it.getString(R.string.car_play_failed, title ?: "")) }
   }
 
   /** The song that just ended or was left counts once it was heard far enough. */

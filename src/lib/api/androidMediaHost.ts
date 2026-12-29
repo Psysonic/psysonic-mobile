@@ -10,7 +10,9 @@ import { IS_ANDROID } from '@/lib/util/platform';
 /** Injected by `PsysonicMedia.attach` (Android only). */
 interface AndroidMediaHost {
   setMetadata(json: string): void;
-  setPlayback(playing: boolean, positionSecs: number): void;
+  setPlayback(playing: boolean, positionSecs: number, buffering: boolean): void;
+  /** Says on the car's screen that a song cannot be played. */
+  setPlaybackError?(message: string): void;
   /** Older app builds lack it. */
   setRadio?(radio: boolean): void;
   /** Keeps the web view and the process running while a whole library downloads. */
@@ -59,8 +61,8 @@ export function androidMediaSetMetadata(args: {
   }));
 }
 
-export function androidMediaSetPlayback(args: { playing: boolean; positionSecs: number | null }): void {
-  androidMediaHost()?.setPlayback(args.playing, args.positionSecs ?? 0);
+export function androidMediaSetPlayback(args: { playing: boolean; positionSecs: number | null; buffering?: boolean }): void {
+  androidMediaHost()?.setPlayback(args.playing, args.positionSecs ?? 0, args.buffering ?? false);
 }
 
 export function androidSetBackgroundWork(active: boolean, title: string, text: string): void {

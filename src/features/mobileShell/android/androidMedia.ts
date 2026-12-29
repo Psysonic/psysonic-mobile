@@ -5,9 +5,10 @@
  * unchanged. What plays goes out through `lib/api/androidMediaHost.ts`.
  */
 import { emit } from '@tauri-apps/api/event';
-import { RADIO_STARTING_EVENT, usePlayerStore } from '@/features/playback';
+import { RADIO_STARTING_EVENT, usePlaybackAlternativeStore, usePlayerStore } from '@/features/playback';
 import { androidMediaHost as host } from '@/lib/api/androidMediaHost';
 import { audioSetDuck } from '@/lib/api/audio';
+import i18n from '@/lib/i18n';
 
 declare global {
   interface Window {
@@ -84,8 +85,14 @@ export function installAndroidMediaCommands(): () => void {
     report(true);
   };
   window.addEventListener(RADIO_STARTING_EVENT, onRadioStarting);
+  // The "Couldn't play" dialog is on the phone; the car shows its first line.
+  const offFailure = usePlaybackAlternativeStore.subscribe(({ failure }, prev) => {
+    if (!failure || failure === prev.failure) return;
+    host()?.setPlaybackError?.(i18n.t('player.sourceFailureTitle', { title: failure.track.title }));
+  });
   return () => {
     offRadio();
+    offFailure();
     endStarting();
     window.removeEventListener(RADIO_STARTING_EVENT, onRadioStarting);
     delete window.__psyAndroidMediaCommand;

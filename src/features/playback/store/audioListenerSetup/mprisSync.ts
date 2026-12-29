@@ -6,7 +6,7 @@ import { coverArtUrlForMpris, radioCoverUrlForMpris } from '@/cover/integrations
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress } from '@/features/playback/store/playbackProgress';
 import { ownedEntityKey } from '@/lib/util/ownedEntityKey';
-import { IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { IS_ANDROID, IS_MOBILE_SHELL } from '@/lib/util/platform';
 
 /**
  * MPRIS / OS media-controls sync. Whenever the current track, playback state,
@@ -21,11 +21,14 @@ export function setupMprisSync(): () => void {
   let lastMprisPositionUpdate = 0;
   /** Position last told to the OS while paused; a seek away from it is told again. */
   let pausedPositionSent: number | null = null;
+  /** Android: whether the song told last was waiting for data. */
+  let prevBuffering = false;
 
   mprisSetVolume(prevVolume).catch(() => {});
 
   const unsubMpris = usePlayerStore.subscribe((state) => {
     const { currentTrack, currentRadio, isPlaying, volume } = state;
+    const buffering = IS_ANDROID && isPlaying && !currentRadio && state.isPlaybackBuffering;
 
     if (volume !== prevVolume) {
       prevVolume = volume;
@@ -98,7 +101,8 @@ export function setupMprisSync(): () => void {
     // Update playback state on play/pause change (use live snapshot — persisted
     // store currentTime is intentionally coarse between commits).
     const playbackChanged = isPlaying !== prevIsPlaying;
-    if (playbackChanged) {
+    if (playbackChanged || buffering !== prevBuffering) {
+      prevBuffering = buffering;
       prevIsPlaying = isPlaying;
       lastMprisPositionUpdate = Date.now();
       const pos = getPlaybackProgressSnapshot().currentTime;
@@ -106,8 +110,9 @@ export function setupMprisSync(): () => void {
       mprisSetPlayback({
         playing: isPlaying,
         positionSecs: pos > 0 ? pos : null,
+        ...(buffering ? { buffering } : {}),
       }).catch(() => {});
-      invoke('update_taskbar_icon', { isPlaying }).catch(() => {});
+      if (playbackChanged) invoke('update_taskbar_icon', { isPlaying }).catch(() => {});
       return;
     }
   });
@@ -127,6 +132,7 @@ export function setupMprisSync(): () => void {
     mprisSetPlayback({
       playing: true,
       positionSecs: currentTime,
+      ...(prevBuffering ? { buffering: true } : {}),
     }).catch(() => {});
   });
 
