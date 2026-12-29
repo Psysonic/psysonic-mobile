@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * A new button in the mini player's title bar puts the window back to its compact size in the bottom-right corner of the screen. Handy when a window manager such as PowerToys FancyZones opens the mini player in a large zone, or after an accidental resize.
 * The mini player now stays clear of the taskbar wherever it is docked, the first time it opens and after a reset.
 
+### iPhone and iPad: Liquid Glass
+
+**By [@psyabit](https://github.com/psyabit), mobile PR [#106](https://github.com/Psysonic/psysonic-mobile/pull/106)**
+
+* On iOS 26 and later, the tab bar, the mini player and the round buttons are drawn in the system's own Liquid Glass and take on the colours of your theme. The bars fold while you scroll.
+* Pages, sheets and lists follow the iOS look, with the same layout and theme colours as before.
+* With the player held sideways, sheets and the "more" menu open in the right column, so cover and title stay visible.
+
 ## Removed
 
 ### Tour dates (Bandsintown)

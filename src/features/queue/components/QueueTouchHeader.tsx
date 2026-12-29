@@ -4,6 +4,7 @@ import { Check, FolderOpen, Infinity as InfinityIcon, Link, MoreHorizontal, Save
 import type { QueueDisplayMode } from '@/store/authStoreTypes';
 import { CrossfadeLengthSlider, TransitionModeChips } from '@/features/mobileShell';
 import { QueueShareButton } from '@/features/queue/components/QueueShareButton';
+import SheetCloseButton from '@/ui/SheetCloseButton';
 import type { QueueShareController } from '@/features/queue/hooks/useQueueShare';
 
 interface Props {
@@ -91,11 +92,7 @@ export function QueueTouchHeader({
           >
             <MoreHorizontal size={20} aria-hidden="true" />
           </button>
-          {onClose && (
-            <button type="button" className="mobile-pill-btn" onClick={onClose}>
-              {t('common.close')}
-            </button>
-          )}
+          {onClose && <SheetCloseButton onClick={onClose} />}
           {menuOpen && (
             <div ref={menuRef} className="queue-touch-menu" role="menu">
               <button type="button" role="menuitemcheckbox" aria-checked={shuffleMode} className="queue-touch-menu__item" onClick={pick(toggleShuffleMode)}>

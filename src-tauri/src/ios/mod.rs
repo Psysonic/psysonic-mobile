@@ -4,6 +4,7 @@
 
 pub mod audio_session;
 pub mod backup;
+pub mod bars;
 pub mod carplay;
 pub mod network;
 pub mod orientation;

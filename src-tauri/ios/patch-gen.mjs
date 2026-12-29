@@ -7,6 +7,7 @@
 //   with the App Group the app writes the widget state to;
 // - the app target compiles `widgets/App` + `widgets/Shared` (the intent the widgets'
 //   buttons run, the bridge to Rust), with `PSYSONIC_APP` set and the bridging header;
+// - the app target compiles `bars` (the tab bar and mini player in Liquid Glass);
 // - a privacy manifest (`privacy/App`, `privacy/Extension`) in each bundle.
 //
 // The app's own App Group entitlement is added in `ios.yml`, next to CarPlay and Siri.
@@ -30,6 +31,8 @@ const EXTENSION_ID = `${iosConfig.identifier}.widgets`;
 const EXTENSION_IOS = '17.0';
 /** Paths in `project.yml` are relative to `gen/apple`. */
 const WIDGETS = '../../ios/widgets';
+/** The native tab bar and mini player, app target only. */
+const BARS = '../../ios/bars';
 /** Privacy manifests (required-reason APIs) for the app and the extension. */
 const PRIVACY = '../../ios/privacy';
 const MARKER = '# psysonic: widgets';
@@ -59,6 +62,7 @@ if (yml.includes(MARKER)) {
   app = insertAfter(app, '\n    sources:\n', [
     `      - path: ${WIDGETS}/Shared`,
     `      - path: ${WIDGETS}/App`,
+    `      - path: ${BARS}`,
     `      - path: ${PRIVACY}/App/PrivacyInfo.xcprivacy`,
     '        buildPhase: resources',
     '',
