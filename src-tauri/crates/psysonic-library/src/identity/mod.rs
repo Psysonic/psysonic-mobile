@@ -12,8 +12,8 @@ pub use attach::{
     remove_cluster_files_for_library, CLUSTER_DB_FILENAME, CLUSTER_SCHEMA,
 };
 pub(crate) use invalidation::{record_album_scopes, record_albums, record_artists, record_tracks};
-pub use norm::NORM_VERSION;
-pub(crate) use norm::{norm_part, KEY_SEP};
+pub(crate) use norm::KEY_SEP;
+pub use norm::{norm_part, NORM_VERSION};
 #[cfg(test)]
 pub(crate) use rebuild::LIVE_TRACKS_OF_ALBUMS_SQL;
 pub use rebuild::{

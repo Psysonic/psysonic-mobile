@@ -319,6 +319,22 @@ impl ServerHttpRegistry {
         self.get_for_server_url(full_http_url)
     }
 
+    /// `full_http_url` on the server's other addresses, in their stored order.
+    pub fn other_urls(&self, server_ref: Option<&str>, full_http_url: &str) -> Vec<String> {
+        let Some(ctx) = self.resolve_context(server_ref, full_http_url) else {
+            return Vec::new();
+        };
+        let base = request_base_url_from_http_url(full_http_url);
+        let Some(rest) = full_http_url.trim().strip_prefix(base.as_str()) else {
+            return Vec::new();
+        };
+        ctx.endpoints
+            .iter()
+            .filter(|(other, _)| !other.is_empty() && *other != base)
+            .map(|(other, _)| format!("{other}{rest}"))
+            .collect()
+    }
+
     /// `format=raw` is only trusted for a registered endpoint whose saved
     /// server identity currently identifies Navidrome.
     pub fn supports_raw_stream_for_request(
@@ -380,6 +396,38 @@ mod tests {
             pub_.get("X-Gate").map(|v| v.to_str().ok()),
             Some(Some("secret"))
         );
+    }
+
+    #[test]
+    fn other_urls_keep_the_request_and_swap_the_address() {
+        let reg = ServerHttpRegistry::new();
+        reg.sync(ServerHttpContextSyncWire {
+            server_id: "music.example/nd".into(),
+            app_server_id: "uuid-1".into(),
+            endpoints: vec![
+                ServerHttpEndpointWire {
+                    url: "http://192.168.0.10:4533".into(),
+                    kind: EndpointKind::Local,
+                },
+                ServerHttpEndpointWire {
+                    url: "https://music.example/nd".into(),
+                    kind: EndpointKind::Public,
+                },
+            ],
+            custom_headers: vec![],
+            custom_headers_apply_to: None,
+            supports_raw_stream: false,
+        });
+        assert_eq!(
+            reg.other_urls(
+                Some("uuid-1"),
+                "http://192.168.0.10:4533/rest/stream.view?id=1&u=x"
+            ),
+            vec!["https://music.example/nd/rest/stream.view?id=1&u=x"]
+        );
+        assert!(reg
+            .other_urls(None, "https://elsewhere.example/rest/stream.view?id=1")
+            .is_empty());
     }
 
     #[test]

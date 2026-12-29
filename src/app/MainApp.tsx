@@ -10,6 +10,7 @@ import NewAlbumsExportModal from '@/features/album/components/NewAlbumsExportMod
 import { useNewAlbumsExportDialogStore } from '@/features/album/store/newAlbumsExportStore';
 import { ZipDownloadOverlay } from '@/features/offline/ui';
 import FpsOverlay from '@/app/FpsOverlay';
+import { NvidiaWaylandRendererNotice } from '@/app/NvidiaWaylandRendererNotice';
 import { useAuthStore } from '../store/authStore';
 import { useLibraryIndexStore } from '../store/libraryIndexStore';
 import { useGlobalShortcutsStore } from '../store/globalShortcutsStore';
@@ -33,6 +34,7 @@ import { canonicalQueueServerKey } from '@/lib/server/serverIndexKey';
 import { runAdvancedModeMigration } from '@/app/migrations/advancedModeMigration';
 import { bootstrapAllIndexedServers } from '@/lib/library/librarySession';
 import { hydrateQueueFromIndex } from '@/features/playback/store/queueRestore';
+import { reattachRunningPlayback } from '@/features/playback/store/reattachRunningPlayback';
 import { reconcileStartupPlayQueues } from '@/features/playback/store/startupPlayQueueReconcile';
 import { markStartupQueueSettled } from '@/features/playback/store/startupQueueSettled';
 import { useLibraryAnalysisBackfill } from '@/lib/library/hooks/useLibraryAnalysisBackfill';
@@ -85,9 +87,14 @@ export default function MainApp() {
     if (shouldReconcileStartupQueue) startupQueueReconcileStartedRef.current = true;
     void (async () => {
       try {
+        // Mobile: the engine may still play from before this page. The server's queue would
+        // load its song anew and stop the music, so it stays out then.
+        const takeOver = async () => IS_MOBILE_SHELL && shouldReconcileStartupQueue && await reattachRunningPlayback();
+        let attached = await takeOver();
         await bootstrapAllIndexedServers();
         await hydrateQueueFromIndex();
-        if (shouldReconcileStartupQueue) {
+        attached ||= await takeOver();
+        if (shouldReconcileStartupQueue && !attached) {
           await reconcileStartupPlayQueues();
         }
       } finally {
@@ -220,6 +227,7 @@ export default function MainApp() {
       <BrowserRouter>
         <BlockingMigrationGate>
           <PasteClipboardHandler />
+          <NvidiaWaylandRendererNotice />
            <TauriEventBridge />
           <BenchmarkRunner />
           <Suspense fallback={null}>

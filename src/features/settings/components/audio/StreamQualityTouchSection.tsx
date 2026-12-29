@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { ChevronRight, Signal } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
 import SettingsSubSection from '@/features/settings/components/SettingsSubSection';
 import { useMobileActionSheetStore } from '@/features/mobileShell';
 import { allNormalizedAddresses, isLanUrl } from '@/lib/server/serverAddress';
@@ -16,11 +17,15 @@ import {
   type StreamRequestFormat,
 } from '@/lib/audio/streamQuality';
 
+/** Choice "as above": mobile data follows the address. */
+const SAME = 'same';
+
 /**
  * Touch shell: the active server's per-address streaming cap, under Audio
  * instead of deep inside the server sheet. Writes the same per-address
  * preference the server form edits (`streamQualityByAddress` /
- * `streamFormatByAddress`); the desktop keeps its editor in the server form.
+ * `streamFormatByAddress`); the desktop keeps its editor in the server form. The row below
+ * the addresses is for metered connections, on every server.
  */
 export function StreamQualityTouchSection({ t }: { t: TFunction }) {
   const servers = useAuthStore(s => s.servers);
@@ -30,6 +35,8 @@ export function StreamQualityTouchSection({ t }: { t: TFunction }) {
   const formatByAddress = useAuthStore(s => s.streamFormatByAddress);
   const setQuality = useAuthStore(s => s.setStreamQualityForAddress);
   const setFormat = useAuthStore(s => s.setStreamFormatForAddress);
+  const metered = useMeteredStreamQualityStore(s => s.quality);
+  const setMetered = useMeteredStreamQualityStore(s => s.setQuality);
 
   if (!server) return null;
   const addresses = allNormalizedAddresses(server);
@@ -43,23 +50,34 @@ export function StreamQualityTouchSection({ t }: { t: TFunction }) {
   const formatLabel = (format: StreamRequestFormat) => (format === 'auto'
     ? t('settings.streamFormatAuto')
     : format.toUpperCase());
-  const valueLabel = (address: string) => {
-    const kbps = qualityByAddress[address] ?? 0;
-    const format = formatByAddress[address] ?? 'auto';
-    return kbps === 0 ? qualityLabel(0) : `${qualityLabel(kbps)} · ${formatLabel(format)}`;
+  const valueLabel = (kbps: StreamMaxBitRateKbps, format: StreamRequestFormat) =>
+    (kbps === 0 ? qualityLabel(0) : `${qualityLabel(kbps)} · ${formatLabel(format)}`);
+  const addressLabel = (address: string) =>
+    valueLabel(qualityByAddress[address] ?? 0, formatByAddress[address] ?? 'auto');
+
+  const askFormat = async (message: string, current: StreamRequestFormat) => {
+    const choice = await useMobileActionSheetStore.getState().request({
+      title: t('settings.streamFormatLabel'),
+      message,
+      actions: STREAM_FORMAT_OPTIONS.map(format => ({
+        id: format,
+        label: formatLabel(format),
+        primary: format === current,
+      })),
+    });
+    return choice === null ? null : sanitizeStreamRequestFormat(choice);
   };
+  const qualityActions = (current: StreamMaxBitRateKbps | null) => STREAM_MAX_BITRATE_OPTIONS.map(kbps => ({
+    id: String(kbps),
+    label: qualityLabel(kbps),
+    primary: kbps === current,
+  }));
 
   const pick = async (address: string) => {
-    const sheet = useMobileActionSheetStore.getState();
-    const currentKbps = qualityByAddress[address] ?? 0;
-    const kbpsChoice = await sheet.request({
+    const kbpsChoice = await useMobileActionSheetStore.getState().request({
       title: t('settings.streamQualityTitle'),
       message: address,
-      actions: STREAM_MAX_BITRATE_OPTIONS.map(kbps => ({
-        id: String(kbps),
-        label: qualityLabel(kbps),
-        primary: kbps === currentKbps,
-      })),
+      actions: qualityActions(qualityByAddress[address] ?? 0),
     });
     if (kbpsChoice === null) return;
     const kbps = sanitizeStreamMaxBitRateKbps(Number(kbpsChoice));
@@ -70,18 +88,32 @@ export function StreamQualityTouchSection({ t }: { t: TFunction }) {
       setFormat(address, 'auto');
       return;
     }
-    const currentFormat = formatByAddress[address] ?? 'auto';
-    const formatChoice = await sheet.request({
-      title: t('settings.streamFormatLabel'),
-      message: address,
-      actions: STREAM_FORMAT_OPTIONS.map(format => ({
-        id: format,
-        label: formatLabel(format),
-        primary: format === currentFormat,
-      })),
+    const format = await askFormat(address, formatByAddress[address] ?? 'auto');
+    if (format !== null) setFormat(address, format);
+  };
+
+  const pickMetered = async () => {
+    const message = t('settings.streamQualityTouchMobileData');
+    const choice = await useMobileActionSheetStore.getState().request({
+      title: t('settings.streamQualityTitle'),
+      message,
+      actions: [
+        { id: SAME, label: t('settings.streamQualityTouchSame'), primary: metered === null },
+        ...qualityActions(metered?.maxBitRate ?? null),
+      ],
     });
-    if (formatChoice === null) return;
-    setFormat(address, sanitizeStreamRequestFormat(formatChoice));
+    if (choice === null) return;
+    if (choice === SAME) {
+      setMetered(null);
+      return;
+    }
+    const maxBitRate = sanitizeStreamMaxBitRateKbps(Number(choice));
+    // As for an address: without a cap no format is asked for.
+    const before = metered?.format ?? 'auto';
+    setMetered({ maxBitRate, format: maxBitRate === 0 ? 'auto' : before });
+    if (maxBitRate === 0) return;
+    const format = await askFormat(message, before);
+    if (format !== null) setMetered({ maxBitRate, format });
   };
 
   return (
@@ -106,10 +138,26 @@ export function StreamQualityTouchSection({ t }: { t: TFunction }) {
                     {address === connected ? `${address} · ${t('settings.streamQualityTouchConnected')}` : address}
                   </span>
                 </span>
-                <span className="mobile-list-row__detail">{navidrome ? valueLabel(address) : qualityLabel(0)}</span>
+                <span className="mobile-list-row__detail">{navidrome ? addressLabel(address) : qualityLabel(0)}</span>
                 {navidrome && <ChevronRight size={16} className="mobile-list-row__chevron" aria-hidden />}
               </button>
             ))}
+            <button
+              type="button"
+              className="mobile-list-row mobile-list-row--wrap"
+              disabled={!navidrome}
+              onClick={() => void pickMetered()}
+            >
+              <span className="mobile-list-row__text">
+                <span className="mobile-list-row__label">{t('settings.streamQualityTouchMobileData')}</span>
+              </span>
+              <span className="mobile-list-row__detail">
+                {navidrome && metered
+                  ? valueLabel(metered.maxBitRate, metered.format)
+                  : t('settings.streamQualityTouchSame')}
+              </span>
+              {navidrome && <ChevronRight size={16} className="mobile-list-row__chevron" aria-hidden />}
+            </button>
           </div>
           <p className="touch-cache__footer">
             {navidrome ? t('settings.streamQualityTouchFooter') : t('settings.streamQualityTouchNavidromeOnly')}

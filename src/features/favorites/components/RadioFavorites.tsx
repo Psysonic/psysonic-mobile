@@ -11,6 +11,7 @@ import { radioStationKey, sameRadioStation } from '@/features/radio';
 import { useAuthStore } from '@/store/authStore';
 import { serverListDisplayLabel } from '@/lib/server/serverDisplayName';
 import { useRailScroll } from '@/lib/hooks/useRailScroll';
+import { IS_MOBILE_SHELL } from '@/lib/util/platform';
 
 interface RadioStationRowProps {
   title: string;
@@ -84,8 +85,19 @@ function RadioFavCard({ station: s, isActive, isPlaying, serverLabel, onPlay, on
   const { t } = useTranslation();
   const showCardTooltips = useThemeStore(st => st.showCardTooltips);
   const nameTooltip = useOverflowTooltip(s.name, showCardTooltips);
+  const onAir = isActive && isPlaying;
+  const playLabel = t(onAir ? 'radio.stopStation' : 'radio.playStation');
   return (
     <div className={`album-card${isActive ? ' radio-card-active' : ''}`}>
+      {/* Touch has no hover overlay: a transparent button over the whole tile plays or stops it. */}
+      {IS_MOBILE_SHELL && (
+        <button
+          type="button"
+          className="radio-fav-tap"
+          onClick={onPlay}
+          aria-label={`${playLabel}: ${s.name}`}
+        />
+      )}
       <div className="album-card-cover">
         {s.coverArt ? (
           <CoverArtImage
@@ -100,20 +112,22 @@ function RadioFavCard({ station: s, isActive, isPlaying, serverLabel, onPlay, on
             <Radio size={48} strokeWidth={1.2} />
           </div>
         )}
-        {isActive && isPlaying && (
+        {onAir && (
           <div className="radio-live-overlay">
             <span className="radio-live-badge">{t('radio.live')}</span>
           </div>
         )}
-        <div className="album-card-play-overlay">
-          <button
-            className="album-card-details-btn"
-            onClick={onPlay}
-            aria-label={isActive && isPlaying ? t('radio.stopStation') : t('radio.playStation')}
-          >
-            {isActive && isPlaying ? <X size={15} /> : <Play size={15} fill="currentColor" />}
-          </button>
-        </div>
+        {!IS_MOBILE_SHELL && (
+          <div className="album-card-play-overlay">
+            <button
+              className="album-card-details-btn"
+              onClick={onPlay}
+              aria-label={playLabel}
+            >
+              {onAir ? <X size={15} /> : <Play size={15} fill="currentColor" />}
+            </button>
+          </div>
+        )}
       </div>
       <div className="album-card-info">
         <div className="album-card-title" {...nameTooltip}>{s.name}</div>

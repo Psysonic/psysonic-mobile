@@ -4,10 +4,25 @@
 // @/features/playback alongside playerStore); the bridge itself stays in core.
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { clearPreloadingIds } from '@/features/playback/store/gaplessPreloadState';
-import { clearQueueServerForPlayback } from '@/features/playback/utils/playback/playbackServer';
+import { clearQueueServerForPlayback, playbackProfileIdForTrack } from '@/features/playback/utils/playback/playbackServer';
 import { audioInvalidatePreloads } from '@/lib/api/audio';
 import { subscribeConnectCache } from '@/lib/server/serverEndpoint';
 import { registerPlaybackEngineBridge } from '@/store/playbackEngineBridge';
+import { useAuthStore } from '@/store/authStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
+import { useMeteredNetworkStore } from '@/lib/network/meteredNetwork';
+import { meteredStreamQuality } from '@/features/playback/utils/playback/streamQualityResolve';
+import { isAutoDjAlbumGaplessEnabled, registerAutoDjAlbumPositionsLoader } from '@/features/playback/utils/playback/autodjAlbumGapless';
+import { sameQueueItemRef } from '@/features/playback/utils/playback/queueIdentity';
+import { getAlbumForServer } from '@/lib/api/subsonicLibrary';
+
+registerAutoDjAlbumPositionsLoader(async (track, ref) => {
+  const serverId = playbackProfileIdForTrack(track, ref);
+  if (!serverId) return [];
+  // Offline browse can return a partial album with a rewritten song count.
+  const album = await getAlbumForServer(serverId, track.albumId, { mirrorToIndex: false });
+  return album.songs.length === album.album.songCount ? album.songs : [];
+});
 
 // Keep invalidations ordered. A second URL-affecting change that lands while
 // the first native command is in flight must bump the epoch again afterwards.
@@ -36,11 +51,38 @@ subscribeConnectCache(() => {
   void invalidateNativePreloads().catch(() => {});
 });
 
+// Mobile data with a quality of its own begins or ends: the song playing stays as it was
+// loaded, one prepared in the other quality does not.
+let meteredQuality = JSON.stringify(meteredStreamQuality());
+const onMeteredQuality = () => {
+  const now = JSON.stringify(meteredStreamQuality());
+  if (now === meteredQuality) return;
+  meteredQuality = now;
+  void invalidateNativePreloads().catch(() => {});
+};
+useMeteredNetworkStore.subscribe(onMeteredQuality);
+useMeteredStreamQualityStore.subscribe(onMeteredQuality);
+
 // A repeat-mode change can replace the already decoded successor (including
 // a repeated current song). Cancel that source before progress prepares the
 // new successor; keep the currently audible source and playback position.
 usePlayerStore.subscribe((state, previous) => {
   if (state.repeatMode !== previous.repeatMode) {
+    void invalidateNativePreloads().catch(() => {});
+    return;
+  }
+  if (state.queueItems === previous.queueItems || state.currentTrack !== previous.currentTrack
+    || !isAutoDjAlbumGaplessEnabled(useAuthStore.getState())) return;
+
+  const oldNext = previous.queueItems[previous.queueIndex + 1];
+  const newNext = state.queueItems[state.queueIndex + 1];
+  if (oldNext && (!newNext || !sameQueueItemRef(oldNext, newNext))) {
+    void invalidateNativePreloads().catch(() => {});
+  }
+});
+
+useAuthStore.subscribe((state, previous) => {
+  if (isAutoDjAlbumGaplessEnabled(previous) && !isAutoDjAlbumGaplessEnabled(state)) {
     void invalidateNativePreloads().catch(() => {});
   }
 });

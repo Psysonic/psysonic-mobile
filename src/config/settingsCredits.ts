@@ -222,6 +222,10 @@ const CONTRIBUTOR_ENTRIES = [
       'Responsive off-thread seeking for streamed lossless audio (PR #1633)',
       'Lyrics size, compact zoom controls and primary pronunciation preference (PR #1863)',
       'Song Info channel counts and verified speaker layouts (PR #1867)',
+      'AutoDJ — gapless album playback (PR #1956)',
+      'NVIDIA Wayland graphics acceleration with automatic fallback (PR #1962)',
+      'Offline Library download progress and retry cards (PR #1968)',
+      'Faster multi-server browsing and earlier Mainstage and Favorites results (PR #1970)',
     ],
   },
   {
@@ -508,6 +512,11 @@ const CONTRIBUTOR_ENTRIES = [
       'Seekbar — Pseudowave and Pulse Wave removed, saved choices move to Line & Dot / Full Wave (PR #1924)',
       'Navidrome — one player per device across updates and the cover cache (PR #1923)',
       'About — "Unleash Your Music" motto under the app name (PR #1937)',
+      'Themes — optional spectrum analyzer in the home hero (PR #1960)',
+      'Music Network — Earlog scrobbling (PR #1988)',
+      'Music Network — self-hosted services in one menu, any ListenBrainz-compatible server (PR #1991)',
+      'Player statistics — days label in six more languages (PR #1992)',
+      'Hub — listening statistics across all devices, and artists kept out of scrobbles (PR #1993)',
     ],
   },
   {
@@ -532,6 +541,7 @@ const CONTRIBUTOR_ENTRIES = [
     since: '1.49.0',
     contributions: [
       'Polish (pl) full UI translation (PR #1185)',
+      'Player statistics — Norwegian label for days (PR #1989)',
     ],
   },
   {
@@ -634,6 +644,7 @@ const CONTRIBUTOR_ENTRIES = [
       'Albums — sort by year (PR #1672)',
       'Labels tab — browse albums by record label (PR #1682)',
       'Touchpad swipe navigation and pinch-to-zoom covers (PR #1695)',
+      'Floating player bar — pages scroll behind it instead of being cut off (PR #1984)',
     ],
   },
   {
@@ -708,6 +719,21 @@ const CONTRIBUTOR_ENTRIES = [
     since: '1.57.0',
     contributions: [
       'Mini player — button to reset its size and position (PR #1938)',
+      'Mini player — choose where it opens on screen (PR #1940)',
+    ],
+  },
+  {
+    github: 'devinimbesi',
+    since: '1.58.0',
+    contributions: [
+      'Artist page — community and personal top tracks (PR #1976)',
+    ],
+  },
+  {
+    github: 'limcrfudeag51',
+    since: '1.58.0',
+    contributions: [
+      'Music Network — Playtrail scrobbling (PR #1990)',
     ],
   },
   {

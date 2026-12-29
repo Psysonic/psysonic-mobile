@@ -44,6 +44,13 @@ object TvRules {
   }
 
   /**
+   * Letting a held song go. [loaded]: the engine brought it in spite of the pause and holds
+   * it. Otherwise the pause made the engine give it up (it does so with a song that still
+   * waits for the network), and there is nothing to resume.
+   */
+  fun release(loaded: Boolean): Toggle = if (loaded) Toggle.Resume else Toggle.Restart
+
+  /**
    * Play (a remote's, the session's, a hub handover's): what it does, or null when nothing is
    * to do. Never a pause: a song that loads starts by itself. As a toggle it held that song,
    * and a fresh handover (a desktop's card Play aimed at this TV) starts the song and then

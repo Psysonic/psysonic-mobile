@@ -21,12 +21,22 @@ vi.mock('@/lib/api/subsonicStreamUrl', () => ({
   buildStreamUrlForServer: (_sid: string, id: string) => `https://srv/stream?id=${id}&raw`,
 }));
 vi.mock('@/features/playback/utils/playback/playbackServer', () => ({ playbackCacheKeyForTrack: () => 'srv' }));
+const diskCovers = vi.fn(async (_albums: Array<{ albumId: string }>) => new Map([['a9', '/covers/a9.jpg']]));
 const coverPaths = vi.fn(async (_albums: Array<{ albumId: string }>) => new Map([['a1', '/covers/a1.jpg']]));
 vi.mock('@/features/mobileShell/car/carplayCovers', () => ({
   carAlbumCoverPaths: (albums: Array<{ albumId: string }>) => coverPaths(albums),
+  carAlbumCoversOnDisk: (albums: Array<{ albumId: string }>) => diskCovers(albums),
 }));
 vi.mock('@/features/playback/store/queueTrackView', () => ({
   resolveQueueTrack: (ref: { trackId: string }) => track(ref.trackId, ref.trackId === 't3' ? 'a2' : 'a1'),
+}));
+
+const server = {
+  id: 'srv', name: 'Test', url: 'https://srv', alternateUrl: 'http://192.168.0.10', username: 'u', password: 'p',
+};
+vi.mock('@/lib/server/serverLookup', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  findServerByIdOrIndexKey: () => server,
 }));
 
 const { buildCarSnapshot, buildCarResume } = await import('./androidAutoSnapshot');
@@ -73,14 +83,40 @@ describe('buildCarSnapshot', () => {
     // No favourites to play: that row goes, the mix and resume stay.
     expect(snapshot.lists.home.sections[0].items.map(item => item.node)).toEqual(['random', 'resume']);
     expect(snapshot.lists.radio.sections[0].items.map(item => item.node)).toEqual(['radio|0']);
-    expect(snapshot.stations['0']).toEqual({ name: 'Station', url: 'https://radio/s', image: '' });
+    expect(snapshot.stations['0']).toEqual({ id: 's', name: 'Station', url: 'https://radio/s', image: '' });
     expect(snapshot.plays.random.map(entry => entry.track.id)).toEqual(['r1']);
 
     const album = snapshot.plays['album|srv|a1'];
     expect(album.map(entry => entry.track.id)).toEqual(['t1', 'local']);
     expect(album[0]).toMatchObject({ url: 'https://srv/stream?id=t1', stream: 'https://srv/stream?id=t1', cover: '/covers/a1.jpg' });
+    // Both addresses of the server: the car may start at home or on the road.
+    expect(album[0].alt).toBe('http://192.168.0.10/stream?id=t1');
+    expect(album[1].alt).toBe('http://192.168.0.10/stream?id=local&raw');
     // A downloaded song keeps a stream to fall back on.
     expect(album[1]).toMatchObject({ url: 'psysonic-local:///files/local.flac', stream: 'https://srv/stream?id=local&raw' });
+  });
+});
+
+describe('buildCarSnapshot without the server', () => {
+  it('leaves out lists that failed, and the rows that open them', async () => {
+    lists.tabs = { sections: [{ header: '', grid: false, items: [row('home', true), row('playlists', true)] }] };
+    lists.home = { sections: [{ header: '', grid: false, items: [row('resume', false)] }] };
+    lists.playlists = { failed: true, sections: [{ header: '', grid: false, items: [row('retry|playlists', false)] }] };
+    const snapshot = await buildCarSnapshot();
+    expect(snapshot.lists.playlists).toBeUndefined();
+    expect(snapshot.lists.tabs.sections[0].items.map(item => item.node)).toEqual(['home']);
+    expect(snapshot.incomplete).toBe(true);
+  });
+});
+
+describe('covers of the songs in the copy', () => {
+  it('come from the disk, also for albums that are in none of the lists', async () => {
+    lists.tabs = { sections: [{ header: '', grid: false, items: [row('playlist|p1', true)] }] };
+    lists['playlist|p1'] = { sections: [{ header: '', grid: false, items: [row('track|playlist%7Cp1|0', false)] }] };
+    shown['playlist|p1'] = [track('t9', 'a9'), track('t8', 'a8')];
+    const snapshot = await buildCarSnapshot();
+    expect(snapshot.plays['playlist|p1'].map(entry => entry.cover)).toEqual(['/covers/a9.jpg', '']);
+    expect(snapshot.hint.title).not.toBe('');
   });
 });
 

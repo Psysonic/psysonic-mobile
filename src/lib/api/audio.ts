@@ -15,7 +15,7 @@
  * `audio_play` / `audio_chain_preload` stay on `invoke` at their call sites:
  * they exceed specta's 10-arg cap and are not collected into the typed bindings.
  */
-import { commands } from '@/generated/bindings';
+import { commands, type AudioEngineStatus } from '@/generated/bindings';
 
 /** 10-band EQ gains; the generated binding types this as a fixed 10-tuple. */
 type EqGains = Parameters<typeof commands.audioSetEq>[0];
@@ -24,6 +24,11 @@ type EqGains = Parameters<typeof commands.audioSetEq>[0];
 
 export function audioPause(args: { fadeSecs?: number | null } = {}): Promise<void> {
   return commands.audioPause(args.fadeSecs ?? null);
+}
+
+/** What the engine holds right now; `null` with nothing loaded. */
+export function audioEngineStatus(): Promise<AudioEngineStatus | null> {
+  return commands.audioEngineStatus() as Promise<AudioEngineStatus | null>;
 }
 
 export function audioStop(): Promise<void> {

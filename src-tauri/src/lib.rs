@@ -5,6 +5,8 @@
 mod android;
 mod benchmark;
 mod canonical_migration;
+#[cfg(any(target_os = "android", test))]
+mod car_library;
 pub mod cli;
 mod cover_cache;
 pub(crate) mod desktop_palette;
@@ -16,6 +18,7 @@ pub(crate) mod library_analysis_backfill;
 mod library_identity_maintenance;
 #[cfg(target_os = "linux")]
 mod linux_desktop_entry;
+pub mod linux_wayland_renderer;
 mod navigation_guard;
 mod startup;
 pub mod theme_animation;
@@ -128,6 +131,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             psysonic_library::browse_support::library_reconcile_album_stars,
             psysonic_library::browse_support::library_reconcile_artist_stars,
             psysonic_library::commands::library_resolve_cover_entry,
+            psysonic_library::commands::library_browse_letters,
             psysonic_library::commands::library_album_disc_count,
             psysonic_library::commands::library_album_record_labels,
             psysonic_library::commands::library_resolve_artist_ids,
@@ -180,6 +184,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             psysonic_library::commands::library_put_entity_user_ratings,
             psysonic_library::commands::library_put_fact,
             psysonic_library::commands::library_record_play_session,
+            psysonic_library::commands::library_get_play_session_outbox,
+            psysonic_library::commands::library_get_play_session_outbox_bounds,
+            psysonic_library::commands::library_match_scrobbles,
             psysonic_library::commands::library_get_player_stats_year_summary,
             psysonic_library::commands::library_get_player_stats_heatmap,
             psysonic_library::commands::library_get_player_stats_day_detail,
@@ -192,6 +199,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             psysonic_library::commands::library_delete_server_data,
             // psysonic-audio (audio_play + audio_chain_preload excluded: >10 args
             // exceed specta's SpectaFn limit — see the note at their definitions)
+            audio::status_command::audio_engine_status,
             audio::transport_commands::audio_pause,
             audio::transport_commands::audio_resume,
             audio::transport_commands::audio_stop,
@@ -342,6 +350,12 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::lib_commands::app_api::platform::linux_wayland_text_render_settings_available,
             crate::lib_commands::app_api::platform::set_linux_wayland_text_render_profile,
             crate::lib_commands::app_api::platform::theme_animation_risk,
+            crate::linux_wayland_renderer::get_nvidia_wayland_renderer,
+            crate::linux_wayland_renderer::begin_nvidia_wayland_renderer_confirmation,
+            crate::linux_wayland_renderer::set_nvidia_wayland_renderer,
+            crate::linux_wayland_renderer::confirm_nvidia_wayland_renderer,
+            crate::linux_wayland_renderer::reject_nvidia_wayland_renderer_trial,
+            crate::linux_wayland_renderer::restart_nvidia_wayland_renderer,
             crate::lib_commands::app_api::flatpak::flatpak_update_info,
             crate::lib_commands::app_api::migration::migration_inspect,
             crate::lib_commands::app_api::migration::migration_run,
@@ -372,6 +386,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::lib_commands::ui::mini::set_mini_player_always_on_top,
             crate::lib_commands::ui::mini::set_mini_player_decorations,
             crate::lib_commands::ui::mini::resize_mini_player,
+            crate::lib_commands::ui::mini::get_mini_player_anchor,
+            crate::lib_commands::ui::mini::set_mini_player_anchor,
             crate::lib_commands::ui::mini::reset_mini_player_geometry,
             crate::lib_commands::ui::mini::show_main_window,
             crate::lib_commands::ui::mini::pause_rendering,
@@ -397,6 +413,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             psysonic_integration::navidrome::covers::delete_radio_cover,
             psysonic_integration::navidrome::playlists::nd_delete_playlist,
             psysonic_integration::navidrome::queries::nd_set_user_libraries,
+            psysonic_integration::navidrome::queries::nd_list_scrobbles,
             psysonic_integration::navidrome::queries::nd_get_song_path,
             psysonic_integration::navidrome::users::navidrome_login,
             psysonic_integration::navidrome::users::nd_delete_user,
@@ -552,7 +569,7 @@ pub fn run() {
     #[cfg(all(desktop, not(target_os = "linux"), not(debug_assertions)))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(on_second_instance));
 
-    let app = builder
+    let builder = builder
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && matches!(payload.event(), PageLoadEvent::Started) {
                 webview
@@ -561,6 +578,10 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            linux_wayland_renderer::arm_trial_timeout(app.handle().clone())
+                .map_err(std::io::Error::other)?;
+
             crate::lib_commands::app_api::core::restore_wire_user_agent(app.handle());
 
             #[cfg(debug_assertions)]
@@ -706,6 +727,12 @@ pub fn run() {
             set_subsonic_wire_user_agent,
             no_compositing_mode,
             theme_animation_risk,
+            linux_wayland_renderer::get_nvidia_wayland_renderer,
+            linux_wayland_renderer::begin_nvidia_wayland_renderer_confirmation,
+            linux_wayland_renderer::set_nvidia_wayland_renderer,
+            linux_wayland_renderer::confirm_nvidia_wayland_renderer,
+            linux_wayland_renderer::reject_nvidia_wayland_renderer_trial,
+            linux_wayland_renderer::restart_nvidia_wayland_renderer,
             linux_xdg_session_type,
             is_tiling_wm_cmd,
             open_mini_player,
@@ -714,6 +741,8 @@ pub fn run() {
             set_mini_player_always_on_top,
             set_mini_player_decorations,
             resize_mini_player,
+            get_mini_player_anchor,
+            set_mini_player_anchor,
             reset_mini_player_geometry,
             show_main_window,
             pause_rendering,
@@ -726,6 +755,7 @@ pub fn run() {
             show_track_notification,
             open_external_url,
             audio::commands::audio_play,
+            audio::status_command::audio_engine_status,
             audio::transport_commands::audio_pause,
             audio::transport_commands::audio_resume,
             audio::transport_commands::audio_stop,
@@ -785,6 +815,7 @@ pub fn run() {
             psysonic_integration::navidrome::playlists::nd_get_playlist_tracks,
             psysonic_integration::navidrome::playlists::nd_preview_playlist,
             psysonic_integration::navidrome::playlists::nd_delete_playlist,
+            psysonic_integration::navidrome::queries::nd_list_scrobbles,
             psysonic_integration::navidrome::queries::nd_get_song_path,
             psysonic_integration::remote::search_radio_browser,
             psysonic_integration::remote::get_top_radio_stations,
@@ -832,6 +863,7 @@ pub fn run() {
             psysonic_library::commands::library_resolve_album_overlay,
             psysonic_library::commands::library_scope_list_albums,
             psysonic_library::commands::library_scope_browse,
+            psysonic_library::commands::library_browse_letters,
             psysonic_library::commands::library_scope_browse_projection_inspect,
             psysonic_library::commands::library_scope_browse_projection_run,
             psysonic_library::commands::library_scope_list_mainstage_albums,
@@ -893,6 +925,9 @@ pub fn run() {
             psysonic_library::commands::library_put_entity_user_ratings,
             psysonic_library::commands::library_put_fact,
             psysonic_library::commands::library_record_play_session,
+            psysonic_library::commands::library_get_play_session_outbox,
+            psysonic_library::commands::library_get_play_session_outbox_bounds,
+            psysonic_library::commands::library_match_scrobbles,
             psysonic_library::commands::library_get_player_stats_year_summary,
             psysonic_library::commands::library_get_player_stats_heatmap,
             psysonic_library::commands::library_get_player_stats_day_detail,
@@ -1032,7 +1067,22 @@ pub fn run() {
             psysonic_burn::commands::burn_media_state,
             #[cfg(target_os = "windows")]
             taskbar_win::update_taskbar_icon,
-        ])
+        ]);
+
+    #[cfg(target_os = "linux")]
+    {
+        // Unlike spawn + exit, exec keeps the tauri:dev watcher's child PID (and
+        // Vite) alive. run_return delivers Exit to plugins, including the Linux
+        // single-instance D-Bus name release, and performs Tauri's usual cleanup.
+        let code = builder
+            .build(tauri::generate_context!())
+            .expect("error while building Psysonic")
+            .run_return(|_, _| {});
+        linux_wayland_renderer::exec_pending_restart(code);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    let app = builder
         .build(tauri::generate_context!())
         .expect("error while running Psysonic");
     // Between build (tao declares its app delegate) and run (UIApplicationMain).
@@ -1041,6 +1091,7 @@ pub fn run() {
         ios::scene::install();
         ios::siri::install();
     }
+    #[cfg(not(target_os = "linux"))]
     app.run(|app_handle, event| {
         #[cfg(target_os = "ios")]
         if let tauri::RunEvent::SceneRequested { .. } = event {

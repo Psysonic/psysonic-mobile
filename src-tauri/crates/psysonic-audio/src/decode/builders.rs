@@ -257,6 +257,8 @@ pub(crate) fn build_streaming_source(
     target_channels: u16,
     count_gate: Option<Arc<AtomicBool>>,
     offload_decode: bool,
+    // Phones, a song that is still loading.
+    cushion: Option<Arc<crate::stream::Cushion>>,
 ) -> Result<BuiltSource, String> {
     let sample_rate = decoder.sample_rate();
     let channels = decoder.channels();
@@ -290,7 +292,7 @@ pub(crate) fn build_streaming_source(
 
     let (rate_src, streaming_seek, delivery_gate) = if offload_decode {
         let (source, handle, delivery_gate) =
-            PlaybackRateSource::new_permanent_offload(dyn_src, playback_rate.clone());
+            PlaybackRateSource::new_permanent_offload(dyn_src, playback_rate.clone(), cushion);
         (source, Some(handle), Some(delivery_gate))
     } else {
         (

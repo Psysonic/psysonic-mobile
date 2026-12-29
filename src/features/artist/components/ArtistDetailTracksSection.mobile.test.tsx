@@ -22,6 +22,7 @@ describe('ArtistDetailTracksSection in the touch shell', () => {
       <ArtistDetailTracksSection
         topSongs={[]}
         topSongsLoading={false}
+        personalTopSongs={[]}
         albums={[]}
         marginTop="0"
         playTopSongWithContinuation={vi.fn()}

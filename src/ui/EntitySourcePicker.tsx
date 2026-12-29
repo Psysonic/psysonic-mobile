@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Layers3, Server } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/library';
 import { serverListDisplayLabel } from '@/lib/server/serverDisplayName';
 import { IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { useMenuKeyboard } from '@/ui/useMenuKeyboard';
 
 interface SourceServer {
   id: string;
@@ -127,32 +128,14 @@ export default function EntitySourcePicker({
     menu.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
   }, [open]);
 
+  const closeMenu = useCallback(() => setOpenKey(null), []);
+  useMenuKeyboard({ open, buttonRef, menuRef, onClose: closeMenu });
+
+  // Touch shell: the menu sits at fixed coordinates, so it closes as soon as the
+  // page is touched or scrolled outside it, as iOS menus do. No focus return here:
+  // focusing the trigger would scroll the page back to it.
   useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      setOpenKey(null);
-      buttonRef.current?.focus();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { close(); return; }
-      const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
-      if (items.length === 0) return;
-      const current = items.indexOf(document.activeElement as HTMLElement);
-      const focusAt = (index: number) => items[(index + items.length) % items.length].focus();
-      if (event.key === 'ArrowDown') { event.preventDefault(); focusAt(current + 1); }
-      else if (event.key === 'ArrowUp') { event.preventDefault(); focusAt(current < 0 ? -1 : current - 1); }
-      else if (event.key === 'Home') { event.preventDefault(); focusAt(0); }
-      else if (event.key === 'End') { event.preventDefault(); focusAt(items.length - 1); }
-    };
-    const onMouseDown = (event: MouseEvent) => {
-      if (
-        !menuRef.current?.contains(event.target as Node)
-        && !buttonRef.current?.contains(event.target as Node)
-      ) close();
-    };
-    // Touch shell: the menu sits at fixed coordinates, so it closes as soon as the
-    // page is touched or scrolled outside it, as iOS menus do. No focus return here:
-    // focusing the trigger would scroll the page back to it.
+    if (!IS_MOBILE_SHELL || !open) return;
     const outsideMenu = (target: EventTarget | null) => !menuRef.current?.contains(target as Node);
     const onTouchOutside = (event: PointerEvent) => {
       if (outsideMenu(event.target) && !buttonRef.current?.contains(event.target as Node)) setOpenKey(null);
@@ -160,19 +143,11 @@ export default function EntitySourcePicker({
     const onScroll = (event: Event) => {
       if (outsideMenu(event.target)) setOpenKey(null);
     };
-    window.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onMouseDown);
-    if (IS_MOBILE_SHELL) {
-      document.addEventListener('pointerdown', onTouchOutside);
-      window.addEventListener('scroll', onScroll, true);
-    }
+    document.addEventListener('pointerdown', onTouchOutside);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onMouseDown);
-      if (IS_MOBILE_SHELL) {
-        document.removeEventListener('pointerdown', onTouchOutside);
-        window.removeEventListener('scroll', onScroll, true);
-      }
+      document.removeEventListener('pointerdown', onTouchOutside);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
 

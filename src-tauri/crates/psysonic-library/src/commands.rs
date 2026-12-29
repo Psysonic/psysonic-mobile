@@ -19,19 +19,20 @@ use crate::cross_server;
 use crate::dto::{
     local_tracks_max_updated_ms, ArtifactInputDto, EntityUserRatingDto, EntityUserRatingRefDto,
     FactInputDto, LibraryAdvancedSearchRequest, LibraryAdvancedSearchResponse,
-    LibraryAlbumOverlayResolutionDto, LibraryCrossServerSearchResponse, LibraryEntitySourceDto,
-    LibraryLiveSearchRequest, LibraryLiveSearchResponse, LibraryMainstageAlbumsRequest,
-    LibraryMainstageAlbumsResponse, LibraryMostPlayedRequest, LibraryMostPlayedResponse,
-    LibraryResolveAlbumOverlayRequest, LibraryResolveEntitySourcesRequest,
-    LibraryScopeAlbumDetailRequest, LibraryScopeAlbumDetailResponse,
-    LibraryScopeArtistDetailRequest, LibraryScopeArtistDetailResponse, LibraryScopeBrowseRequest,
-    LibraryScopeBrowseResponse, LibraryScopeComposerDetailRequest,
-    LibraryScopeComposerDetailResponse, LibraryScopeListRequest, LibraryScopeSearchRequest,
-    LibraryStatisticsDto, LibraryStatisticsRequest, LibraryTrackDto, LibraryTracksEnvelope,
-    OfflinePathDto, PlaySessionDayDetailDto, PlaySessionHeatmapDayDto, PlaySessionInputDto,
+    LibraryAlbumOverlayResolutionDto, LibraryBrowseLetterDto, LibraryCrossServerSearchResponse,
+    LibraryEntitySourceDto, LibraryLetterList, LibraryLiveSearchRequest, LibraryLiveSearchResponse,
+    LibraryMainstageAlbumsRequest, LibraryMainstageAlbumsResponse, LibraryMostPlayedRequest,
+    LibraryMostPlayedResponse, LibraryResolveAlbumOverlayRequest,
+    LibraryResolveEntitySourcesRequest, LibraryScopeAlbumDetailRequest,
+    LibraryScopeAlbumDetailResponse, LibraryScopeArtistDetailRequest,
+    LibraryScopeArtistDetailResponse, LibraryScopeBrowseRequest, LibraryScopeBrowseResponse,
+    LibraryScopeComposerDetailRequest, LibraryScopeComposerDetailResponse, LibraryScopeListRequest,
+    LibraryScopeSearchRequest, LibraryStatisticsDto, LibraryStatisticsRequest, LibraryTrackDto,
+    LibraryTracksEnvelope, OfflinePathDto, PlaySessionDayDetailDto, PlaySessionHeatmapDayDto,
+    PlaySessionInputDto, PlaySessionOutboxBoundsDto, PlaySessionOutboxRowDto,
     PlaySessionRecentDayDto, PlaySessionRecentTrackDto, PlaySessionYearBoundsDto,
-    PlaySessionYearRecapDto, PlaySessionYearSummaryDto, PurgeReportDto, SyncJobDto, SyncStateDto,
-    TrackArtifactDto, TrackFactDto, TrackRefDto,
+    PlaySessionYearRecapDto, PlaySessionYearSummaryDto, PurgeReportDto, ScrobbledTrackDto,
+    ScrobbledTrackMatchDto, SyncJobDto, SyncStateDto, TrackArtifactDto, TrackFactDto, TrackRefDto,
 };
 use crate::live_search;
 use crate::navidrome_native_migration::{
@@ -992,6 +993,34 @@ pub async fn library_scope_browse(
     library_spawn_blocking(move || crate::scope_browse::browse(&store, &request)).await
 }
 
+/// The letters a long artist or album list opens with in the car, in list order.
+#[tauri::command]
+#[specta::specta]
+pub async fn library_browse_letters(
+    runtime: State<'_, LibraryRuntime>,
+    kind: LibraryLetterList,
+    scopes: Vec<crate::dto::LibraryScopePair>,
+) -> Result<Vec<LibraryBrowseLetterDto>, String> {
+    let store = Arc::clone(&runtime.store);
+    library_spawn_blocking(move || match kind {
+        LibraryLetterList::Artists => Ok(scope_merge::album_artist_letters(&store, &scopes)?
+            .into_iter()
+            .map(|letter| LibraryBrowseLetterDto {
+                letter,
+                cursor: None,
+            })
+            .collect()),
+        LibraryLetterList::Albums => Ok(crate::scope_browse::album_letters(&store, &scopes)?
+            .into_iter()
+            .map(|letter| LibraryBrowseLetterDto {
+                cursor: crate::scope_browse::album_letter_cursor(&scopes, &letter),
+                letter,
+            })
+            .collect()),
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn library_scope_browse_projection_inspect(
     runtime: State<'_, LibraryRuntime>,
@@ -1493,6 +1522,42 @@ pub async fn library_record_play_session(
 ) -> Result<(), String> {
     let store = Arc::clone(&runtime.store);
     library_spawn_blocking(move || PlaySessionRepository::new(&store).insert(&input)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn library_get_play_session_outbox(
+    runtime: State<'_, LibraryRuntime>,
+    after_id: i64,
+    limit: u32,
+) -> Result<Vec<PlaySessionOutboxRowDto>, String> {
+    let store = Arc::clone(&runtime.store);
+    library_spawn_blocking(move || PlaySessionRepository::new(&store).outbox(after_id, limit)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn library_get_play_session_outbox_bounds(
+    runtime: State<'_, LibraryRuntime>,
+    after_id: i64,
+    started_at_ms: i64,
+) -> Result<PlaySessionOutboxBoundsDto, String> {
+    let store = Arc::clone(&runtime.store);
+    library_spawn_blocking(move || {
+        PlaySessionRepository::new(&store).outbox_bounds(after_id, started_at_ms)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn library_match_scrobbles(
+    runtime: State<'_, LibraryRuntime>,
+    scrobbles: Vec<ScrobbledTrackDto>,
+) -> Result<Vec<Option<ScrobbledTrackMatchDto>>, String> {
+    let store = Arc::clone(&runtime.store);
+    library_spawn_blocking(move || PlaySessionRepository::new(&store).match_scrobbles(&scrobbles))
+        .await
 }
 
 #[tauri::command]

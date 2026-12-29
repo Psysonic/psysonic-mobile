@@ -57,6 +57,8 @@ export { default as SongInfoRows } from './components/SongInfoRows';
 /** Touch shell: lock screen, car lists, Android Auto snapshot, infinite queue on gapless. */
 export { topUpInfiniteQueueAhead } from './store/nextAction';
 export { RADIO_STARTING_EVENT } from './store/radioPlayer';
+export { playbackWanted } from './store/playbackWanted';
+export { usePlaybackAlternativeStore } from './store/playbackAlternativeStore';
 export { fetchGenreTracksForPlayback } from './utils/playback/genreBrowsePlayback';
 export { resolvePlaybackUrl } from './utils/playback/resolvePlaybackUrl';
 export { rememberPlayStats, submitTrackScrobble } from './store/submitTrackScrobble';
@@ -64,6 +66,7 @@ export { retryOwedServerPlays, setupOwedServerPlays } from './store/owedServerPl
 export { useOwedServerPlaysStore } from './store/owedServerPlaysStore';
 export { startupQueueSettled } from './store/startupQueueSettled';
 export { preparePausedRestoreOnStartup } from './store/pausedRestorePrepare';
+export { setIsAudioPaused } from './store/engineState';
 export { toQueueItemRefs } from './store/queueItemRef';
 export { setSeekFallbackVisualTarget } from './store/seekFallbackState';
 export { bindQueueServerId } from './utils/playback/playbackServer';
@@ -81,6 +84,7 @@ export {
 export { getLocalPlaybackActions, remotePlayback, type RemotePlayback } from './remotePlaybackPort';
 export { getQueueTracksView } from './store/queueTrackView';
 export { usePlayerBarAnchoredPopover } from './hooks/usePlayerBarAnchoredPopover';
+export { onPlaySessionRecorded } from './store/playSessionRecorded';
 
 export { addToCastQueue, registerCastQueueAdd, registerCastTrackSelection, selectCastTrack } from './store/castTrackSelection';
 

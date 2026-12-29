@@ -351,6 +351,9 @@ fn track_priority_dedup_holds_across_cursor_pages() {
     let store = LibraryStore::open_in_memory();
     insert_track(&store, "high", "lib", "high-dup", "Same", Some("same"));
     insert_track(&store, "low", "lib", "low-dup", "Same", Some("same"));
+    store.with_conn_mut("test.stale_cluster_library_tag", |conn| {
+        conn.execute_batch("UPDATE cluster.track_cluster_key SET library_id = 'old-lib' WHERE server_id = 'high'")
+    }).unwrap();
     let scopes = vec![
         LibraryScopePair {
             server_id: "high".into(),
@@ -538,4 +541,44 @@ fn year_sort_pages_newest_first_keeping_same_year_ties_ascending() {
             vec!["b-1980", "a-untagged"],
         ],
     );
+}
+
+#[test]
+fn album_browse_starts_at_a_name() {
+    let store = LibraryStore::open_in_memory();
+    for (id, name) in [
+        ("1", "1999"),
+        ("2", "Album A"),
+        ("3", "Beta"),
+        ("4", "before"),
+        ("5", "Gamma"),
+    ] {
+        store
+            .with_conn("test.projection", |conn| {
+                conn.execute(
+                    "INSERT INTO album_browse_projection \
+                     (server_id, library_id, album_id, name, artist, song_count, duration_sec, synced_at, representative_track_id) \
+                     VALUES ('s1', 'l1', ?1, ?2, 'Band', 1, 1, 1, 't1')",
+                    [id, name],
+                )
+                .map(|_| ())
+            })
+            .unwrap();
+    }
+    let scopes = vec![LibraryScopePair {
+        server_id: "s1".into(),
+        library_id: None,
+    }];
+
+    let cursor = album_name_cursor(&scopes, "b");
+    let page = browse(&store, &request(scopes.clone(), 2, Some(cursor))).unwrap();
+
+    let names: Vec<_> = page
+        .albums
+        .iter()
+        .map(|album| album.name.as_str())
+        .collect();
+    assert_eq!(names, ["before", "Beta"]);
+    let next = browse(&store, &request(scopes, 2, page.next_cursor)).unwrap();
+    assert_eq!(next.albums[0].name, "Gamma");
 }

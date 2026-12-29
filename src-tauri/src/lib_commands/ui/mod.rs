@@ -1,10 +1,10 @@
 pub(crate) mod mini;
 
 pub(crate) use mini::{
-    close_mini_player, open_mini_player, pause_rendering, persist_mini_pos_throttled,
-    preload_mini_player, reset_mini_player_geometry, resize_mini_player, resume_rendering,
-    set_mini_player_always_on_top, set_mini_player_decorations, show_main_window,
-    PAUSE_RENDERING_JS, RESUME_RENDERING_JS,
+    close_mini_player, get_mini_player_anchor, open_mini_player, pause_rendering,
+    persist_mini_pos_throttled, preload_mini_player, reset_mini_player_geometry,
+    resize_mini_player, resume_rendering, set_mini_player_always_on_top, set_mini_player_anchor,
+    set_mini_player_decorations, show_main_window, PAUSE_RENDERING_JS, RESUME_RENDERING_JS,
 };
 // Only the desktop tray hides and restores the main window through these.
 #[cfg(desktop)]

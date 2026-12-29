@@ -29,6 +29,8 @@ export async function mprisSetMetadata(args: {
 export async function mprisSetPlayback(args: {
   playing: boolean;
   positionSecs: number | null;
+  /** The song waits for data. Android shows it on the lock screen and in the car. */
+  buffering?: boolean;
 }): Promise<void> {
   if (IS_ANDROID) androidMediaSetPlayback(args);
   const res = await commands.mprisSetPlayback(args.playing, args.positionSecs);

@@ -1,48 +1,53 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { OfflineLibraryCard } from './offlineLibraryHelpers';
+import { beginOfflineTrackTransfer, runOfflineServerMaintenance } from './offlineOperationCoordinator';
 import { showCardsThenReconcile } from './offlineLibraryRefresh';
 
-const card = (sourceId: string): OfflineLibraryCard => ({
-  serverIndexKey: 'srv', pinSource: { kind: 'album', sourceId }, trackIds: ['t1'],
-  name: sourceId, artist: '',
-});
-
 describe('showCardsThenReconcile', () => {
-  it('shows the cards before the disk check finishes', async () => {
-    const show = vi.fn(() => true);
-    // A disk check that waits on a running download and never comes back here.
-    void showCardsThenReconcile(
-      async () => [card('a')],
-      () => new Promise(() => {}),
-      show,
+  it('shows indexed cards while an active transfer blocks maintenance, then shows the disk snapshot', async () => {
+    const finish = await beginOfflineTrackTransfer('refresh.test', 'track-1');
+    const read = vi.fn().mockResolvedValueOnce(['indexed']).mockResolvedValueOnce(['reconciled']);
+    const reconcile = vi.fn(async () => {});
+    const show = vi.fn();
+    const refresh = showCardsThenReconcile(
+      read, () => runOfflineServerMaintenance('refresh.test', reconcile), show, () => true,
     );
-    await vi.waitFor(() => expect(show).toHaveBeenCalledWith([card('a')]));
+    try {
+      await Promise.resolve();
+      expect(show).toHaveBeenCalledExactlyOnceWith(['indexed']);
+      expect(reconcile).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      await refresh;
+    }
+    expect(show).toHaveBeenLastCalledWith(['reconciled']);
   });
 
-  it('reads the cards again once the disk check is done', async () => {
-    const read = vi.fn()
-      .mockResolvedValueOnce([card('a')])
-      .mockResolvedValueOnce([card('a'), card('b')]);
-    const reconcile = vi.fn().mockResolvedValue(undefined);
-    const show = vi.fn(() => true);
-    await showCardsThenReconcile(read, reconcile, show);
-    expect(show.mock.calls).toEqual([[[card('a')]], [[card('a'), card('b')]]]);
-    expect(reconcile.mock.invocationCallOrder[0])
-      .toBeLessThan(read.mock.invocationCallOrder[1]);
-  });
-
-  it('stops when the page no longer wants the cards', async () => {
-    const read = vi.fn().mockResolvedValue([card('a')]);
-    const reconcile = vi.fn().mockResolvedValue(undefined);
-    await showCardsThenReconcile(read, reconcile, () => false);
-    expect(reconcile).not.toHaveBeenCalled();
+  it('keeps the first cards if reconciliation fails', async () => {
+    const read = vi.fn(async () => ['indexed']);
+    const show = vi.fn();
+    await showCardsThenReconcile(read, async () => { throw new Error('disk error'); }, show, () => true);
     expect(read).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledExactlyOnceWith(['indexed']);
   });
 
-  it('keeps the first cards when the disk check fails', async () => {
-    const read = vi.fn().mockResolvedValue([card('a')]);
-    const show = vi.fn(() => true);
-    await showCardsThenReconcile(read, () => Promise.reject(new Error('disk')), show);
-    expect(show).toHaveBeenCalledTimes(1);
+  it('still reconciles and retries if the initial indexed read fails', async () => {
+    const read = vi.fn().mockRejectedValueOnce(new Error('stale index')).mockResolvedValueOnce(['repaired']);
+    const reconcile = vi.fn(async () => {});
+    const show = vi.fn();
+    await showCardsThenReconcile(read, reconcile, show, () => true);
+    expect(reconcile).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledExactlyOnceWith(['repaired']);
+  });
+
+  it('ignores a second read superseded while it was in flight', async () => {
+    let current = true;
+    const read = vi.fn().mockResolvedValueOnce(['indexed']).mockImplementationOnce(async () => {
+      current = false;
+      return ['stale'];
+    });
+    const show = vi.fn();
+    await showCardsThenReconcile(read, async () => {}, show, () => current);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(show).toHaveBeenCalledExactlyOnceWith(['indexed']);
   });
 });

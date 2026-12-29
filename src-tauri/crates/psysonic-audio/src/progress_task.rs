@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Runtime};
 
 use super::engine::{AudioCurrent, PendingSeekState};
-use super::helpers::{output_headroom, ramp_sink_volume, ProgressPayload};
+use super::helpers::{effective_track_volume, ramp_sink_volume, ProgressPayload};
 use super::playback_rate::{effective_duration_secs, effective_position_secs, PlaybackRateAtomics};
 use super::state::{
     install_current_source_done, ChainedInfo, ChainedSampleCounter, CurrentSourceDone,
@@ -121,6 +121,7 @@ pub(crate) fn spawn_progress_task<E: ProgressEmitter>(
         let mut last_progress_emit_pos = -1.0f64;
         let mut last_progress_emit_paused = false;
         let mut last_progress_emit_buffering = false;
+        let mut starvation = crate::input_wait::Starvation::new(Instant::now());
 
         loop {
             // 100 ms tick keeps near-end detection timely for crossfade/gapless
@@ -226,18 +227,18 @@ pub(crate) fn spawn_progress_task<E: ProgressEmitter>(
                     {
                         let mut cur = current_arc.lock().unwrap();
                         let prev_effective =
-                            (cur.base_volume * cur.replay_gain_linear * output_headroom())
-                                .clamp(0.0, 1.0);
+                            effective_track_volume(cur.base_volume, cur.replay_gain_linear);
                         cur.replay_gain_linear = info.replay_gain_linear;
                         cur.base_volume = info.base_volume;
+                        cur.fadeout_trigger = Some(info.fadeout_trigger);
+                        cur.fadeout_samples = Some(info.fadeout_samples);
                         cur.duration_secs = info.duration_secs;
                         cur.seek_offset = 0.0;
                         cur.play_started = Some(Instant::now());
                         cur.streaming_seek = None;
                         if let Some(sink) = &cur.sink {
                             let effective =
-                                (cur.base_volume * cur.replay_gain_linear * output_headroom())
-                                    .clamp(0.0, 1.0);
+                                effective_track_volume(cur.base_volume, cur.replay_gain_linear);
                             ramp_sink_volume(Arc::clone(sink), prev_effective, effective);
                         }
                     }
@@ -319,7 +320,16 @@ pub(crate) fn spawn_progress_task<E: ProgressEmitter>(
                 estimated_output_latency_secs(rate)
             };
             let pos = (pos_raw - progress_latency).max(0.0);
-            let buffering = !stream_playback_armed.load(Ordering::Relaxed) || seeking;
+            // Phones only, where a song waits in a dead spot for as long as it lasts: the car, the
+            // notification and the app show that it loads. See MOBILE.md "Deliberate differences".
+            let starved = cfg!(any(target_os = "ios", target_os = "android"))
+                && (starvation.update(
+                    samples_played.load(Ordering::Relaxed),
+                    crate::input_wait::input_waited_within(Duration::from_millis(500)),
+                    is_paused,
+                    Instant::now(),
+                ) || (!is_paused && crate::input_wait::output_is_held(gen)));
+            let buffering = !stream_playback_armed.load(Ordering::Relaxed) || seeking || starved;
 
             let now = Instant::now();
             let should_emit_progress = is_paused != last_progress_emit_paused
@@ -339,7 +349,8 @@ pub(crate) fn spawn_progress_task<E: ProgressEmitter>(
                 last_progress_emit_buffering = buffering;
             }
 
-            if is_paused || seeking {
+            // A song out of data shortly before its end is not at its end.
+            if is_paused || seeking || starved {
                 continue;
             }
 

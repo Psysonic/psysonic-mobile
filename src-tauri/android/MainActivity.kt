@@ -68,6 +68,16 @@ class MainActivity : TauriActivity() {
   private fun watchMeteredNetwork(webView: WebView) {
     val cm = getSystemService(ConnectivityManager::class.java) ?: return
     val callback = object : ConnectivityManager.NetworkCallback() {
+      /** The phone moved to this network: the server may answer on its other address now. */
+      override fun onAvailable(network: Network) {
+        webView.post {
+          webView.evaluateJavascript(
+            "window.__psyAndroidNetworkChanged && window.__psyAndroidNetworkChanged()",
+            null,
+          )
+        }
+      }
+
       override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
         val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         webView.post {

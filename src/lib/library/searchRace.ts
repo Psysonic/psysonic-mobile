@@ -10,8 +10,10 @@ export interface SearchRaceWinner<T> {
   source: SearchRaceSource;
   result: T;
   durationMs: number;
-  /** Live search: the network search failed, so an empty result may only mean the index lacks it. */
-  networkFailed?: boolean;
+}
+
+interface LiveSearchRaceWinner extends SearchRaceWinner<SearchResults> {
+  networkFailed?: true;
 }
 
 export interface SearchRaceRunner<T> {
@@ -110,7 +112,7 @@ export async function raceLiveSearch(
   networkRun: () => Promise<SearchResults | null>,
   isStale: () => boolean,
   onSettled?: (meta: LiveSearchRaceSettled) => void,
-): Promise<SearchRaceWinner<SearchResults> | null> {
+): Promise<LiveSearchRaceWinner | null> {
   if (isStale()) return null;
 
   return new Promise((resolve, reject) => {
@@ -120,11 +122,11 @@ export async function raceLiveSearch(
     let networkResult: SearchResults | null = null;
     let localDone = false;
     let networkDone = false;
+    let networkFailed = false;
     let localMs = 0;
     let networkMs = 0;
     let raceNotified = false;
     const errors: unknown[] = [];
-    let networkFailed = false;
 
     const notifySettled = () => {
       if (raceNotified || !localDone || !networkDone || !onSettled) return;
@@ -184,7 +186,7 @@ export async function raceLiveSearch(
         resolve({ source: 'network', result: networkResult, durationMs: networkMs });
       } else if (localResult) {
         resolvedWinner = 'local';
-        resolve({ source: 'local', result: localResult, durationMs: localMs, networkFailed });
+        resolve({ source: 'local', result: localResult, durationMs: localMs, ...(networkFailed ? { networkFailed: true } : {}) });
       } else if (errors.length > 0) {
         reject(errors[0]);
       } else {
@@ -226,8 +228,8 @@ export async function raceLiveSearch(
           notifySettled();
           return;
         }
-        errors.push(err);
         networkFailed = true;
+        errors.push(err);
         networkDone = true;
         maybeFinish();
         notifySettled();

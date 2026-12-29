@@ -7,6 +7,7 @@ import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress } from '@/features/playback/store/playbackProgress';
 import { ownedEntityKey } from '@/lib/util/ownedEntityKey';
 import { IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { playbackWanted } from '@/features/playback/store/playbackWanted';
 
 /**
  * MPRIS / OS media-controls sync. Whenever the current track, playback state,
@@ -21,11 +22,15 @@ export function setupMprisSync(): () => void {
   let lastMprisPositionUpdate = 0;
   /** Position last told to the OS while paused; a seek away from it is told again. */
   let pausedPositionSent: number | null = null;
+  /** Mobile: whether the song told last was waiting for data. */
+  let prevBuffering = false;
 
   mprisSetVolume(prevVolume).catch(() => {});
 
   const unsubMpris = usePlayerStore.subscribe((state) => {
-    const { currentTrack, currentRadio, isPlaying, volume } = state;
+    const { currentTrack, currentRadio, volume } = state;
+    const isPlaying = playbackWanted(state);
+    const buffering = IS_MOBILE_SHELL && isPlaying && !currentRadio && state.isPlaybackBuffering;
 
     if (volume !== prevVolume) {
       prevVolume = volume;
@@ -98,7 +103,8 @@ export function setupMprisSync(): () => void {
     // Update playback state on play/pause change (use live snapshot — persisted
     // store currentTime is intentionally coarse between commits).
     const playbackChanged = isPlaying !== prevIsPlaying;
-    if (playbackChanged) {
+    if (playbackChanged || buffering !== prevBuffering) {
+      prevBuffering = buffering;
       prevIsPlaying = isPlaying;
       lastMprisPositionUpdate = Date.now();
       const pos = getPlaybackProgressSnapshot().currentTime;
@@ -106,14 +112,16 @@ export function setupMprisSync(): () => void {
       mprisSetPlayback({
         playing: isPlaying,
         positionSecs: pos > 0 ? pos : null,
+        ...(buffering ? { buffering } : {}),
       }).catch(() => {});
-      invoke('update_taskbar_icon', { isPlaying }).catch(() => {});
+      if (playbackChanged) invoke('update_taskbar_icon', { isPlaying }).catch(() => {});
       return;
     }
   });
   const unsubMprisProgress = subscribePlaybackProgress(({ currentTime }) => {
-    const { currentRadio, isPlaying } = usePlayerStore.getState();
-    if (currentRadio) return;
+    const state = usePlayerStore.getState();
+    if (state.currentRadio) return;
+    const isPlaying = playbackWanted(state);
     if (!isPlaying) {
       // A seek while paused: the lock screen's bar jumped back to where the pause began.
       if (pausedPositionSent !== null && Math.abs(currentTime - pausedPositionSent) < 1) return;
@@ -127,6 +135,7 @@ export function setupMprisSync(): () => void {
     mprisSetPlayback({
       playing: true,
       positionSecs: currentTime,
+      ...(prevBuffering ? { buffering: true } : {}),
     }).catch(() => {});
   });
 

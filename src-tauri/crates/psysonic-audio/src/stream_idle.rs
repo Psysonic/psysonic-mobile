@@ -36,6 +36,9 @@ pub(crate) fn output_stream_is_needed(engine: &AudioEngine) -> bool {
         if cur.play_started.is_some() && cur.paused_at.is_none() {
             return true;
         }
+        if loads_its_start(engine, cfg!(any(target_os = "ios", target_os = "android"))) {
+            return true;
+        }
     }
 
     if let Some(rs) = engine.radio_state.lock().unwrap().as_ref() {
@@ -45,6 +48,13 @@ pub(crate) fn output_stream_is_needed(engine: &AudioEngine) -> bool {
     }
 
     false
+}
+
+/// Phones: the song is there but still waits for its first bytes. On a slow line that outlasts the
+/// idle timer, and with the output gone the song stayed silent for good. See MOBILE.md
+/// "Deliberate differences".
+fn loads_its_start(engine: &AudioEngine, phone: bool) -> bool {
+    phone && !engine.stream_playback_armed.load(Ordering::Relaxed)
 }
 
 /// Stop sinks tied to the open stream; keep pause position / URLs for cold resume.
@@ -171,6 +181,16 @@ pub(crate) mod tests {
     use super::super::playback_rate::PlaybackRateAtomics;
     use super::super::stream::{RadioLiveState, RadioSharedFlags};
 
+    #[test]
+    fn a_song_that_loads_its_start_keeps_the_output_on_phones() {
+        let engine = minimal_engine();
+        engine.stream_playback_armed.store(false, Ordering::Relaxed);
+        assert!(loads_its_start(&engine, true));
+        assert!(!loads_its_start(&engine, false));
+        engine.stream_playback_armed.store(true, Ordering::Relaxed);
+        assert!(!loads_its_start(&engine, true));
+    }
+
     /// A device-less rodio `Player` with one infinite source appended, so
     /// `empty()` reports `false` without ever opening an output device.
     /// Returns the queue output too — keep it alive for the test's duration.
@@ -242,6 +262,7 @@ pub(crate) mod tests {
             interrupt_outgoing_duck_active: Arc::new(AtomicBool::new(false)),
             fading_out_sink: Arc::new(Mutex::new(None)),
             gapless_enabled: Arc::new(AtomicBool::new(false)),
+            album_gapless_source: AtomicBool::new(false),
             normalization_engine: Arc::new(AtomicU32::new(0)),
             normalization_target_lufs: Arc::new(AtomicU32::new(0)),
             loudness_pre_analysis_attenuation_db: Arc::new(AtomicU32::new(0)),

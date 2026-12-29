@@ -20,6 +20,7 @@ import { useWindowBlurred, useWindowVisibility } from '@/lib/hooks/useWindowVisi
 import { useAuthStore } from '@/store/authStore';
 import { useThemeStore } from '@/store/themeStore';
 import { filterAlbumsByMixRatings, getMixMinRatingsConfigFromAuth } from '@/features/playback/utils/mixRatingFilter';
+import { HeroSpectrum } from '@/features/visualizer';
 import { usePerfProbeFlags } from '@/lib/perf/perfFlags';
 import { playAlbum, playAlbumShuffled } from '@/features/playback/utils/playback/playAlbum';
 import { useLongPressAction } from '@/lib/hooks/useLongPressAction';
@@ -375,6 +376,7 @@ export default function Hero({ albums: albumsProp }: HeroProps = {}) {
         ? <div className="hero-bg-clip" aria-hidden="true"><HeroBg url={heroBackdrop.url} position={heroBackdrop.position} /></div>
         : <HeroBg url={heroBackdrop.url} position={heroBackdrop.position} />)}
       {showHeroBackdrop && <div className="hero-overlay" aria-hidden="true" />}
+      <HeroSpectrum />
 
       {/* Touch: the whole cover fills the card, the glass bar lies on its lower edge. */}
       {IS_MOBILE_SHELL && heroCoverRef && (

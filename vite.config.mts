@@ -63,6 +63,15 @@ function kuromojiAssetsPlugin(): Plugin {
   };
 }
 
+/** `PSY_CAR_SIM=1` with the dev server: a car screen beside the app. Never part of a build. */
+const carSimulatorPlugin: Plugin = {
+  name: "car-simulator",
+  apply: "serve",
+  transformIndexHtml: () => process.env.PSY_CAR_SIM === "1"
+    ? [{ tag: "script", attrs: { type: "module", src: "/scripts/dev/car-simulator.js" }, injectTo: "head-prepend" }]
+    : [],
+};
+
 /** Vite 8 crawls all `*.html` for dep pre-bundling — exclude vendored research trees and Rust artifacts. */
 const optimizeDepsEntries = [
   "index.html",
@@ -74,7 +83,7 @@ const optimizeDepsEntries = [
 ];
 
 export default defineConfig({
-  plugins: [react(), kuromojiAssetsPlugin()],
+  plugins: [react(), kuromojiAssetsPlugin(), carSimulatorPlugin],
   // `@/* → src/*` — must mirror vitest.config.ts + tsconfig paths. The dev and
   // build resolvers differ: tsconfig `paths` covers tsc + `vite build`, but
   // `vite dev` needs this explicit alias or `@/` imports fail to resolve.

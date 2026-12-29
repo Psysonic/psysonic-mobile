@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pitch_shift::{Shifter, TOTAL_F32};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
@@ -16,6 +16,7 @@ use crate::playback_rate::{
     effective_pitch, is_effect_active, preserve_out_samples, uses_preserve_dsp,
     PlaybackRateAtomics, PRESERVE_MAKEUP_GAIN,
 };
+use crate::stream::Cushion;
 
 const FRAME_BLOCK: usize = 128;
 const PRESERVE_OUT_MAX: usize = 1023;
@@ -63,6 +64,7 @@ struct PreserveWorkerEnv {
     cmd_rx: mpsc::Receiver<WorkerCmd>,
     seek_shared: Option<Arc<SeekShared>>,
     prepared_tx: Option<mpsc::Sender<PreparedSeek>>,
+    cushion: Option<Arc<Cushion>>,
 }
 
 pub(crate) struct PreserveOffload {
@@ -75,6 +77,8 @@ pub(crate) struct PreserveOffload {
     prepared_rx: Option<Receiver<PreparedSeek>>,
     prepared: VecDeque<PreparedSeek>,
     delivery_gate: Option<Arc<AtomicBool>>,
+    /// Phones, a song that is still loading: holds it back until it can play through.
+    cushion: Option<Arc<Cushion>>,
 }
 
 impl PreserveOffload {
@@ -92,6 +96,7 @@ impl PreserveOffload {
             channels,
             Some(handback_tx),
             false,
+            None,
         )
         .0
     }
@@ -101,9 +106,10 @@ impl PreserveOffload {
         atomics: PlaybackRateAtomics,
         sample_rate: u32,
         channels: u16,
+        cushion: Option<Arc<Cushion>>,
     ) -> (Self, StreamingSeekHandle, Arc<AtomicBool>) {
         let (offload, handle, delivery_gate) =
-            Self::spawn_inner(inner, atomics, sample_rate, channels, None, true);
+            Self::spawn_inner(inner, atomics, sample_rate, channels, None, true, cushion);
         (
             offload,
             handle.expect("permanent offload seek handle"),
@@ -118,6 +124,7 @@ impl PreserveOffload {
         channels: u16,
         handback_tx: Option<SyncSender<S>>,
         permanent: bool,
+        cushion: Option<Arc<Cushion>>,
     ) -> (Self, Option<StreamingSeekHandle>, Option<Arc<AtomicBool>>) {
         let cap = ((sample_rate as f32 * channels as f32 * 2.5) as usize).max(RB_MIN_CAPACITY);
         let rb = HeapRb::<f32>::new(cap);
@@ -139,6 +146,7 @@ impl PreserveOffload {
         };
         let stop_worker = stop.clone();
         let done_worker = done.clone();
+        let cushion_worker = cushion.clone();
         let thread = thread::Builder::new()
             .name(if permanent {
                 "psysonic-stream-decode".into()
@@ -159,6 +167,7 @@ impl PreserveOffload {
                         cmd_rx,
                         seek_shared,
                         prepared_tx,
+                        cushion: cushion_worker,
                     },
                     handback_tx,
                 );
@@ -176,6 +185,7 @@ impl PreserveOffload {
                 prepared_rx,
                 prepared: VecDeque::with_capacity(32),
                 delivery_gate: delivery_gate.clone(),
+                cushion,
             },
             handle,
             delivery_gate,
@@ -190,7 +200,16 @@ impl PreserveOffload {
             }
             return None;
         }
-        let sample = self.cons.try_pop();
+        let held = self
+            .cushion
+            .as_ref()
+            .is_some_and(|cushion| cushion.is_holding() && !self.is_done());
+        let sample = if held { None } else { self.cons.try_pop() };
+        if sample.is_none() && !held && !self.is_done() {
+            if let Some(cushion) = &self.cushion {
+                cushion.ran_dry();
+            }
+        }
         if let Some(gate) = &self.delivery_gate {
             gate.store(sample.is_some(), Ordering::Release);
         }
@@ -263,6 +282,9 @@ impl PreserveOffload {
             .active_pos_nanos
             .store(duration_nanos(pos), Ordering::Release);
         shared.active_id.store(desired, Ordering::Release);
+        if let Some(cushion) = &self.cushion {
+            cushion.moved();
+        }
         if let Some(gate) = &self.delivery_gate {
             gate.store(true, Ordering::Release);
         }
@@ -550,6 +572,16 @@ fn worker_main<S: Source<Item = f32> + Send>(
         if prepared_producer.is_some() {
             std::thread::sleep(WORKER_IDLE_SLEEP);
             continue;
+        }
+
+        if let Some(cushion) = &env.cushion {
+            let speed = if is_effect_active(&env.atomics) {
+                f64::from(env.atomics.load_speed())
+            } else {
+                1.0
+            };
+            let ready = ring_at_passthrough_target(&prod, env.capacity);
+            cushion.tick(Instant::now(), ready, speed);
         }
 
         if let Ok(cmd) = env.cmd_rx.try_recv() {

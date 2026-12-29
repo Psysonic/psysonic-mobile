@@ -26,6 +26,8 @@ export const commands = {
 	cacheEntityId: string,
 	fetchCoverArtId: string,
 } | null, string>(__TAURI_INVOKE("library_resolve_cover_entry", { serverId, entity, entityId })),
+	/**  The letters a long artist or album list opens with in the car, in list order. */
+	libraryBrowseLetters: (kind: LibraryLetterList, scopes: LibraryScopePair[]) => typedError<LibraryBrowseLetterDto[], string>(__TAURI_INVOKE("library_browse_letters", { kind, scopes })),
 	/**
 	 *  Distinct disc count for an album in the local index (`0` when unknown / no live
 	 *  tracks, `1` for a single-disc release). The frontend gates per-disc cover
@@ -123,6 +125,9 @@ export const commands = {
 	libraryPutEntityUserRatings: (ratings: EntityUserRatingDto[]) => typedError<null, string>(__TAURI_INVOKE("library_put_entity_user_ratings", { ratings })),
 	libraryPutFact: (serverId: string, trackId: string, fact: FactInputDto) => typedError<null, string>(__TAURI_INVOKE("library_put_fact", { serverId, trackId, fact })),
 	libraryRecordPlaySession: (input: PlaySessionInputDto) => typedError<null, string>(__TAURI_INVOKE("library_record_play_session", { input })),
+	libraryGetPlaySessionOutbox: (afterId: number, limit: number) => typedError<PlaySessionOutboxRowDto[], string>(__TAURI_INVOKE("library_get_play_session_outbox", { afterId, limit })),
+	libraryGetPlaySessionOutboxBounds: (afterId: number, startedAtMs: number) => typedError<PlaySessionOutboxBoundsDto, string>(__TAURI_INVOKE("library_get_play_session_outbox_bounds", { afterId, startedAtMs })),
+	libraryMatchScrobbles: (scrobbles: ScrobbledTrackDto[]) => typedError<(ScrobbledTrackMatchDto | null)[], string>(__TAURI_INVOKE("library_match_scrobbles", { scrobbles })),
 	libraryGetPlayerStatsYearSummary: (year: number) => typedError<PlaySessionYearSummaryDto, string>(__TAURI_INVOKE("library_get_player_stats_year_summary", { year })),
 	libraryGetPlayerStatsHeatmap: (year: number) => typedError<PlaySessionHeatmapDayDto[], string>(__TAURI_INVOKE("library_get_player_stats_heatmap", { year })),
 	libraryGetPlayerStatsDayDetail: (dateIso: string) => typedError<PlaySessionDayDetailDto, string>(__TAURI_INVOKE("library_get_player_stats_day_detail", { dateIso })),
@@ -133,6 +138,13 @@ export const commands = {
 	libraryPurgeServer: (serverId: string, includeAnalysis: boolean | null, includeOffline: boolean | null) => typedError<PurgeReportDto, string>(__TAURI_INVOKE("library_purge_server", { serverId, includeAnalysis, includeOffline })),
 	libraryMigrateServerIndexKeys: (mappings: LibraryServerKeyMigrationDto[]) => typedError<null, string>(__TAURI_INVOKE("library_migrate_server_index_keys", { mappings })),
 	libraryDeleteServerData: (serverId: string) => typedError<null, string>(__TAURI_INVOKE("library_delete_server_data", { serverId })),
+	audioEngineStatus: () => __TAURI_INVOKE<{
+	trackId: string,
+	serverId: string | null,
+	paused: boolean,
+	positionSecs: number | null,
+	durationSecs: number | null,
+} | null>("audio_engine_status"),
 	audioPause: (fadeSecs: number | null) => __TAURI_INVOKE<void>("audio_pause", { fadeSecs }),
 	/**
 	 *  Resume playback.
@@ -625,6 +637,18 @@ export const commands = {
 	 *  Always false off Linux.
 	 */
 	themeAnimationRisk: () => __TAURI_INVOKE<boolean>("theme_animation_risk"),
+	getNvidiaWaylandRenderer: () => typedError<NvidiaWaylandRendererStatus, string>(__TAURI_INVOKE("get_nvidia_wayland_renderer")),
+	/**
+	 *  Begin the full 15-second visible confirmation window once the main UI loads.
+	 *  Repeated calls return the existing countdown without resetting its deadline.
+	 */
+	beginNvidiaWaylandRendererConfirmation: () => typedError<NvidiaWaylandRendererStatus, string>(__TAURI_INVOKE("begin_nvidia_wayland_renderer_confirmation")),
+	setNvidiaWaylandRenderer: (enabled: boolean) => typedError<NvidiaWaylandRendererStatus, string>(__TAURI_INVOKE("set_nvidia_wayland_renderer", { enabled })),
+	confirmNvidiaWaylandRenderer: () => typedError<NvidiaWaylandRendererStatus, string>(__TAURI_INVOKE("confirm_nvidia_wayland_renderer")),
+	/**  Immediately reject the active trial and restart in compatibility mode. */
+	rejectNvidiaWaylandRendererTrial: () => typedError<null, string>(__TAURI_INVOKE("reject_nvidia_wayland_renderer_trial")),
+	/**  Restart only after an explicit UI action for a pending renderer change. */
+	restartNvidiaWaylandRenderer: () => typedError<null, string>(__TAURI_INVOKE("restart_nvidia_wayland_renderer")),
 	/**  Return update metadata from the repository backing the current Flatpak branch. */
 	flatpakUpdateInfo: () => __TAURI_INVOKE<{
 	branch: string,
@@ -783,11 +807,17 @@ export const commands = {
 	 *  the queue panel is open).
 	 */
 	resizeMiniPlayer: (width: number | null, height: number | null, minWidth: number | null, minHeight: number | null) => typedError<null, string>(__TAURI_INVOKE("resize_mini_player", { width, height, minWidth, minHeight })),
+	/**  The anchor chosen in settings (bottom-right until the user picks another). */
+	getMiniPlayerAnchor: () => __TAURI_INVOKE<MiniPlayerAnchor>("get_mini_player_anchor"),
+	/**
+	 *  Save the anchor and move the mini player there. Without a mini window yet,
+	 *  the remembered position is dropped so the next open uses the new anchor.
+	 */
+	setMiniPlayerAnchor: (anchor: MiniPlayerAnchor) => typedError<null, string>(__TAURI_INVOKE("set_mini_player_anchor", { anchor })),
 	/**
 	 *  Snap the mini player back to its default geometry: `width` x `height`
-	 *  (logical pixels) in the bottom-right corner of the monitor it is on,
-	 *  wherever it was dragged or zoned to. The position is measured from the real
-	 *  outer size, so a native frame doesn't push it off the margin.
+	 *  (logical pixels) at the chosen anchor of the monitor it is on, wherever it
+	 *  was dragged or zoned to.
 	 */
 	resetMiniPlayerGeometry: (width: number | null, height: number | null, minWidth: number | null, minHeight: number | null) => typedError<null, string>(__TAURI_INVOKE("reset_mini_player_geometry", { width, height, minWidth, minHeight })),
 	/**
@@ -884,6 +914,11 @@ export const commands = {
 	 *  Admin users auto-receive all libraries; calling this for an admin returns HTTP 400.
 	 */
 	ndSetUserLibraries: (serverUrl: string, token: string, id: string, libraryIds: number[]) => typedError<null, string>(__TAURI_INVOKE("nd_set_user_libraries", { serverUrl, token, id, libraryIds })),
+	/**
+	 *  GET `/api/scrobble` — the listening history of the signed-in user, newest
+	 *  first, up to and including `until` (seconds). Navidrome 0.64+.
+	 */
+	ndListScrobbles: (serverUrl: string, token: string, until: number, start: number, end: number) => typedError<NdScrobblePage, string>(__TAURI_INVOKE("nd_list_scrobbles", { serverUrl, token, until, start, end })),
 	/**
 	 *  GET `/api/song/{id}` and return the absolute filesystem `path` field.
 	 *
@@ -1101,6 +1136,14 @@ export type ArtifactInputDto = {
 	notFound?: boolean,
 	contentHash?: string | null,
 	expiresAt?: number | null,
+};
+
+export type AudioEngineStatus = {
+	trackId: string,
+	serverId: string | null,
+	paused: boolean,
+	positionSecs: number | null,
+	durationSecs: number | null,
 };
 
 /**  One row in the audio output device picker (`key` is persisted; `label` is display-only). */
@@ -1739,6 +1782,12 @@ export type LibraryAnalysisProgressDto = {
 	doneTracks: number,
 };
 
+/**  One letter of a long list; `cursor` is where its albums begin (`None`: at the start). */
+export type LibraryBrowseLetterDto = {
+	letter: string,
+	cursor: string | null,
+};
+
 export type LibraryCoverBackfillBatchDto = {
 	items: CoverBackfillItem[],
 	/**  Entity ids only — compatibility shim for older callers. */
@@ -1769,6 +1818,9 @@ export type LibraryEntitySourceDto = {
 	starredAt: number | null,
 	userRating: number | null,
 };
+
+/**  The lists `library_browse_letters` knows. */
+export type LibraryLetterList = "artists" | "albums";
 
 export type LibraryMigrationBindSessionRequest = {
 	generation: number,
@@ -1976,6 +2028,12 @@ export type MigrationServerSnapshotDto = {
 	error: string | null,
 };
 
+/**
+ *  Where the mini player goes when it has no remembered position, and where the
+ *  reset button sends it.
+ */
+export type MiniPlayerAnchor = "top-left" | "top-center" | "top-right" | "bottom-left" | "bottom-center" | "bottom-right";
+
 /**  Per-file-mood album/track totals from the local mood index. */
 export type MoodAlbumCountDto = {
 	value: string,
@@ -2026,6 +2084,29 @@ export type NdLoginResult = {
 	token: string,
 	userId: string,
 	isAdmin: boolean,
+};
+
+/**  One play as Navidrome recorded it for the signed-in user. */
+export type NdScrobble = {
+	mediaFileId: string,
+	/**  When it was played, in seconds since 1970. */
+	submissionTime: number,
+};
+
+export type NdScrobblePage = {
+	items: NdScrobble[],
+	/**  How many entries match in all; missing when the server does not say. */
+	total: number | null,
+};
+
+export type NvidiaWaylandRendererStatus = {
+	available: boolean,
+	enabled: boolean,
+	active: boolean,
+	confirmationRequired: boolean,
+	recovered: boolean,
+	/**  Remaining visible confirmation time; null until confirmation begins. */
+	trialRemainingMs: number | null,
 };
 
 /**
@@ -2101,6 +2182,37 @@ export type PlaySessionInputDto = {
 	endReason: string,
 	/**  Player-known duration when `track.duration_sec` in the index is missing/zero. */
 	durationSecHint?: number | null,
+};
+
+/**  Where the queue of recorded plays ends, seen from a given place in it. */
+export type PlaySessionOutboxBoundsDto = {
+	maxId: number,
+	maxStartedAtMs: number,
+	/**  Plays behind the given id. */
+	waiting: number,
+	/**  The last play that started at or before the given time. */
+	idAtStart: number,
+};
+
+/**  One recorded play with its track's details, for sending it to a Psysonic Hub. */
+export type PlaySessionOutboxRowDto = {
+	id: number,
+	startedAtMs: number,
+	listenedSec: number | null,
+	completion: string,
+	endReason: string,
+	/**  0 when the index does not know it. */
+	durationSec: number,
+	title: string,
+	artist: string | null,
+	album: string,
+	albumArtist: string | null,
+	/**  First of the single artists, when the server names them apart. */
+	mainArtist: string | null,
+	genre: string | null,
+	/**  Release year, the original one when it is known. */
+	year: number | null,
+	coverArtId: string | null,
 };
 
 export type PlaySessionRecapDayDto = {
@@ -2213,6 +2325,30 @@ export type RenameResult = {
 	newPath: string,
 	ok: boolean,
 	error: string | null,
+};
+
+/**  A play as a scrobble service names it. */
+export type ScrobbledTrackDto = {
+	title: string,
+	artist: string,
+	/**  Empty when the service does not know it. */
+	album: string,
+};
+
+/**  The library's track for a scrobbled play. */
+export type ScrobbledTrackMatchDto = {
+	title: string,
+	artist: string | null,
+	album: string,
+	albumArtist: string | null,
+	/**  First of the single artists, when the server names them apart. */
+	mainArtist: string | null,
+	/**  0 when the index does not know it. */
+	durationSec: number,
+	genre: string | null,
+	/**  Release year, the original one when it is known. */
+	year: number | null,
+	coverArtId: string | null,
 };
 
 export type ServerHttpContextSyncWire = {

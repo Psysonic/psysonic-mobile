@@ -16,4 +16,6 @@ export const carPlay = {
   luckyMixStartHint: 'Vos artistes les plus écoutés et vos titres les mieux notés, avec des titres similaires',
   randomMixStart: 'Lancer un mix aléatoire',
   showAll: 'Tout afficher',
+  moreInApp: 'Artistes, albums et genres',
+  openOnPhone: 'Ouvrez Psysonic sur le téléphone',
 };

@@ -134,7 +134,7 @@ function buildDocs(t: TFunction, tEn: TFunction | undefined, touchShell: boolean
   // Hand-written entries the source walk does not turn into a section (e.g. the Servers heading).
   for (const entry of SETTINGS_INDEX) {
     if (indexedTitleKeys.has(entry.titleKey)) continue;
-    if (touchShell && TOUCH_HIDDEN_TABS.has(entry.tab)) continue;
+    if (touchShell && (entry.desktopOnly || TOUCH_HIDDEN_TABS.has(entry.tab))) continue;
     const title = translate(t, entry.titleKey) ?? entry.titleKey;
     const titleEn = tEn ? translate(tEn, entry.titleKey) : null;
     const fields = headingFields(title, titleEn);

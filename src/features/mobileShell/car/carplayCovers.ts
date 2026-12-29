@@ -124,20 +124,36 @@ const RESUME_COVER_ALBUMS = 40;
  * first: the car player shows them when it resumes this queue with the app closed, where it
  * cannot fetch anything itself (remote cover URLs carry the server login).
  */
-export async function carAlbumCoverPaths(albums: CarAlbumCoverSource[]): Promise<Map<string, string>> {
+export function carAlbumCoverPaths(albums: CarAlbumCoverSource[]): Promise<Map<string, string>> {
+  return albumCoverPaths(albums, RESUME_COVER_ALBUMS, true);
+}
+
+/** Albums of the car's copy whose covers are looked up. */
+const COPY_COVER_ALBUMS = 600;
+
+/** The same without downloads: what is on disk for the songs in the car's copy. */
+export function carAlbumCoversOnDisk(albums: CarAlbumCoverSource[]): Promise<Map<string, string>> {
+  return albumCoverPaths(albums, COPY_COVER_ALBUMS, false);
+}
+
+async function albumCoverPaths(
+  albums: CarAlbumCoverSource[],
+  limit: number,
+  download: boolean,
+): Promise<Map<string, string>> {
   const seen = new Set<string>();
   const unique = albums.filter(album => {
     if (!album.albumId || seen.has(album.albumId)) return false;
     seen.add(album.albumId);
     return true;
-  }).slice(0, RESUME_COVER_ALBUMS);
+  }).slice(0, limit);
   const rows = (await Promise.all(unique.map((album, index) =>
     refFor({ kind: 'album', id: album.albumId, coverArt: album.coverArt, serverId: album.serverId })
       .then(ref => (ref ? { section: 0, row: index, ref } : null))
       .catch(() => null))))
     .filter((row): row is CoverRow => row !== null);
   const found = await peekImages(rows);
-  const missing = rows.filter(row => !found.has(row));
+  const missing = download ? rows.filter(row => !found.has(row)) : [];
   for (let start = 0; start < missing.length; start += COVER_CHUNK) {
     const chunk = missing.slice(start, start + COVER_CHUNK);
     await coverCacheEnsureBatch(chunk.map(row => row.ref), CARPLAY_COVER_TIER).catch(() => {});

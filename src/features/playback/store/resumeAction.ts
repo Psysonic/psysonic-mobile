@@ -10,6 +10,7 @@ import {
   playbackProfileIdForTrack,
 } from '@/features/playback/utils/playback/playbackServer';
 import { findQueueItemRefForTrack } from '@/features/playback/utils/playback/queueIdentity';
+import { isAutoDjAlbumGaplessEnabled } from '@/features/playback/utils/playback/autodjAlbumGapless';
 import {
   localPlaybackOriginalVerifiedForUrl,
   resolvePlaybackUrlForTrack,
@@ -188,7 +189,7 @@ export function runResume(set: SetState, get: GetState): void {
       isPlaying: true,
       ...(currentTime <= 0 ? { scrobbled: false } : {}),
     });
-    playbackReportStart(currentTrack.id, coldProfileId);
+    playbackReportStart(currentTrack.id, coldProfileId, true, currentTrack);
 
     void (async () => {
       const isCurrent = () => getPlayGeneration() === gen && get().isPlaying;
@@ -241,6 +242,7 @@ export function runResume(set: SetState, get: GetState): void {
             preGainDb: authStateCold.replayGainPreGainDb,
             fallbackDb: authStateCold.replayGainFallbackDb,
             manual: true,
+            ...(isAutoDjAlbumGaplessEnabled(authStateCold) ? { prepareAlbumGapless: true } : {}),
             ...audioPlayHiResBlendArgs(useAuthStore.getState()),
             analysisTrackId: trackToPlay.id,
             serverId: coldIndexKey || null,

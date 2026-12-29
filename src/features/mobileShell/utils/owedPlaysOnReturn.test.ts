@@ -18,7 +18,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useDevOfflineBrowseStore } from '@/store/devOfflineBrowseStore';
 import { makeTrack } from '@/test/helpers/factories';
 import { resetAllStores } from '@/test/helpers/storeReset';
-import { applyCarHandover } from '@/features/mobileShell/android/androidAutoSnapshot';
+import { applyCarHandover } from '@/features/mobileShell/android/androidAutoHandover';
 import { sendOwedPlaysOnReturn } from './owedPlaysOnReturn';
 
 const NOW = 1_800_000_000_000;

@@ -2,6 +2,7 @@
 //! background download tasks.
 //!
 //! Submodule layout:
+//! - `cushion`      — phones: holds a loading song back until it can play through
 //! - `icy`          — Shoutcast/Icecast inline-metadata state machine
 //! - `reader`       — `AudioStreamReader` (ringbuf → `std::io::Read` shim)
 //! - `local_file`   — `LocalFileSource` (file-backed, seekable)
@@ -9,6 +10,7 @@
 //! - `radio`        — radio session state + `radio_download_task`
 //! - `track_stream` — `track_download_task` (one-shot non-ranged HTTP)
 
+mod cushion;
 mod icy;
 mod local_file;
 mod mp4;
@@ -49,9 +51,13 @@ pub(crate) fn container_hint_is_aiff(hint: Option<&str>) -> bool {
     let Some(h) = hint else { return false };
     matches!(h.to_ascii_lowercase().as_str(), "aiff" | "aif" | "aifc")
 }
+pub(crate) use cushion::{line_is_free_for_next, Cushion, NextLoads, RingView, WatchedReader};
 pub(crate) use local_file::LocalFileSource;
 pub(crate) use radio::{radio_download_task, RadioLiveState, RadioSharedFlags};
-pub(crate) use ranged_http::{ranged_download_task, OnDemand, RangedHttpSource};
+pub(crate) use ranged_http::{
+    open_stream, ranged_download_task, resume_stream, OnDemand, RangedHttpSource, RangedView,
+    StreamRetry,
+};
 pub(crate) use reader::AudioStreamReader;
 pub(crate) use track_stream::track_download_task;
 
@@ -226,6 +232,12 @@ pub(crate) const RADIO_READ_TIMEOUT_SECS: u64 = 15;
 /// On-demand tracks (`track-stream`, `RangedHttpSource`): allow long gaps while a
 /// large file is still downloading (format probe may read/seek ahead of the filler).
 pub(crate) const TRACK_READ_TIMEOUT_SECS: u64 = 120;
+/// How long a read inside a song waits for data. On a phone the download goes on asking until the
+/// dead spot is over, so the song must not end before it does; a skip ends the wait at once.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub(crate) const TRACK_STALL_TIMEOUT_SECS: u64 = 24 * 60 * 60;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) const TRACK_STALL_TIMEOUT_SECS: u64 = TRACK_READ_TIMEOUT_SECS;
 /// HTTP track paths (`AudioStreamReader`, `RangedHttpSource`): minimum linear
 /// download before audible playback and seekbar progress (demux probe may read
 /// far ahead of the play cursor).

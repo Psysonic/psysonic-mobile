@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What the Now Playing screen shows beside the controls (draft A for the queue, B for the lyrics). */
@@ -267,6 +268,8 @@ private fun TvSongTitle(song: TvSong?, big: Boolean, links: TvSongLinks = TvSong
   }
 }
 
+private const val WAITING_SHOWN_AFTER_MS = 800L
+
 /** The progress line. With the focus on it, left and right jump ten seconds. */
 @Composable
 private fun TvSeekBar(player: TvPlayer.State, modifier: Modifier = Modifier, seekable: Boolean = true, wave: List<Float>? = null) {
@@ -275,6 +278,12 @@ private fun TvSeekBar(player: TvPlayer.State, modifier: Modifier = Modifier, see
   val spokenClock = remember { TvSpokenClock() }
   val clockText = "${clock(player.position)} / ${clock(player.duration)}"
   val share = if (player.duration > 0) (player.position / player.duration).toFloat().coerceIn(0f, 1f) else 0f
+  // Said only when the data stays away for a moment: every song loads briefly.
+  var showWaiting by remember { mutableStateOf(false) }
+  LaunchedEffect(player.waiting) {
+    if (player.waiting) delay(WAITING_SHOWN_AFTER_MS)
+    showWaiting = player.waiting
+  }
   Column(
     modifier
       .onFocusChanged {
@@ -313,7 +322,7 @@ private fun TvSeekBar(player: TvPlayer.State, modifier: Modifier = Modifier, see
       Box(Modifier.fillMaxWidth(share).height(height).background(TvColors.Mauve))
     }
     TvLabel(
-      "${clock(player.position)} / ${clock(player.duration)}",
+      if (showWaiting) "$clockText · ${TvText.loading}" else clockText,
       fontSize = 13.sp,
       color = if (focused) TvColors.Text else TvColors.Subtext,
     )
@@ -352,9 +361,9 @@ private fun TvTransport(
         labels += label
         return onFocusChanged { if (it.isFocused) focusedSlot = slot }
       }
-      val playLabel = if (player.playing) TvText.pause else TvText.resume
+      val playLabel = if (player.wanted) TvText.pause else TvText.resume
       TvPlayerButton(TvText.previous, TvIconPaths.SkipBack, Modifier.named(TvText.previous)) { TvPlayer.previous() }
-      TvPlayerButton(playLabel, if (player.playing) TvIconPaths.Pause else TvIconPaths.Play, Modifier.focusRequester(toggleFocus).named(playLabel), filled = true, big = true, accent = true) { TvPlayer.toggle() }
+      TvPlayerButton(playLabel, if (player.wanted) TvIconPaths.Pause else TvIconPaths.Play, Modifier.focusRequester(toggleFocus).named(playLabel), filled = true, big = true, accent = true) { TvPlayer.toggle() }
       TvPlayerButton(TvText.next, TvIconPaths.SkipForward, Modifier.named(TvText.next)) { TvPlayer.next() }
       val starLabel = if (starred) TvText.unfavorite else TvText.favorite
       TvPlayerButton(starLabel, TvIconPaths.Favorites, Modifier.padding(start = 10.dp).named(starLabel), filled = starred, on = starred, state = if (starred) TvText.on else TvText.off, onClick = onStar)

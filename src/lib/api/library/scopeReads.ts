@@ -9,6 +9,8 @@ import {
   type LibraryMostPlayedArtistDto as LibraryScopeMostPlayedArtist,
   type LibraryMostPlayedResponse as LibraryScopeMostPlayedResponse,
   type LibraryAlbumOverlayResolutionDto,
+  type LibraryBrowseLetterDto,
+  type LibraryLetterList,
   type LibraryEntitySourceDto,
   type LibraryResolveAlbumOverlayRequest,
   type LibraryResolveEntitySourcesRequest,
@@ -267,6 +269,17 @@ export function libraryScopeBrowse(
     artists: mapArtistsServerId(response.artists, serverId),
     tracks: mapTracksServerId(response.tracks, serverId),
   }));
+}
+
+/** The letters a long artist or album list has, in list order. */
+export async function libraryBrowseLetters(
+  serverId: string,
+  kind: LibraryLetterList,
+  scopes: LibraryScopePair[],
+): Promise<LibraryBrowseLetterDto[]> {
+  const res = await commands.libraryBrowseLetters(kind, mapScopePairs(scopes, serverId));
+  if (res.status === 'error') throw new Error(res.error);
+  return res.data;
 }
 
 export function libraryScopeListArtists(

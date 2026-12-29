@@ -59,6 +59,7 @@ mod sources;
 pub mod spectrum;
 mod spectrum_dsp;
 mod state;
+pub mod status_command;
 mod stream;
 mod stream_idle;
 pub mod transport_commands;

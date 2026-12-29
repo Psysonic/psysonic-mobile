@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useThemeStore } from '@/store/themeStore';
 import { useOverflowTooltipFactory } from '@/lib/hooks/useOverflowTooltip';
 import { useOfflineStore } from '@/features/offline/store/offlineStore';
+import { useOfflineJobStore } from '@/features/offline/store/offlineJobStore';
 import { useLocalPlaybackStore } from '@/store/localPlaybackStore';
 import { useAuthStore } from '@/store/authStore';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
@@ -16,6 +17,8 @@ import { VirtualCardGrid } from '@/ui/VirtualCardGrid';
 import { OfflineLibraryDiskStat } from '@/features/offline/components/OfflineLibraryDiskStat';
 import OfflineLibraryMobile from '@/features/offline/components/OfflineLibraryMobile';
 import { IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { OfflineDownloadCard } from '@/features/offline/components/OfflineDownloadCard';
+import { offlineDownloadCards, offlinePinCardKey, type OfflineDownloadCardData } from '@/features/offline/utils/offlineDownloadCards';
 import {
   buildOfflineCacheQueueTracks,
   buildOfflineFavoritesQueueTracks,
@@ -56,11 +59,12 @@ const OFFLINE_FAVORITES_GRID_KEY = '__offline_favorites__';
 
 type OfflineDiskBytes = { library: number | null; favorites: number | null };
 
-type FilterType = 'all' | 'album' | 'playlist' | 'artist';
+type FilterType = 'all' | 'album' | 'playlist' | 'artist' | 'track';
 
 type OfflineGridItem =
   | { kind: 'cache' }
   | { kind: 'favorites' }
+  | { kind: 'download'; download: OfflineDownloadCardData }
   | { kind: 'card'; card: OfflineLibraryCard };
 
 export default function OfflineLibrary() {
@@ -88,17 +92,22 @@ export default function OfflineLibrary() {
       .join('\n');
   });
   const deleteAlbum = useOfflineStore(s => s.deleteAlbum);
+  const downloadPins = useOfflineJobStore(s => s.pinQueue);
+  const failedDownloadPins = useOfflineJobStore(s => s.failedPins);
+  const downloadJobs = useOfflineJobStore(s => s.jobs);
   const playTrack = usePlayerStore(s => s.playTrack);
   const enqueue = usePlayerStore(s => s.enqueue);
-  const [filter, setFilter] = useState<FilterType>('all');
+  const [selectedFilter, setFilter] = useState<FilterType>('all');
   const [cards, setCards] = useState<OfflineLibraryCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [offlineDiskBytes, setOfflineDiskBytes] = useState<OfflineDiskBytes>({
     library: null,
     favorites: null,
   });
-  const hasLoadedOnceRef = useRef(false);
   const cardsRefreshGenerationRef = useRef(0);
+  const cardReconcileRef = useRef<Promise<void> | null>(null);
+  const pendingCardDeletesRef = useRef(new Set<string>());
+  const cardsMountedRef = useRef(false);
 
   const favoritesTrackCount = useMemo(
     () => countFavoriteAutoTracks(),
@@ -128,49 +137,53 @@ export default function OfflineLibrary() {
   );
   const showServerLabels = servers.length > 1;
 
-  const readCardsFromIndex = useCallback(async (): Promise<OfflineLibraryCard[]> => {
+  const readCards = useCallback(async (): Promise<OfflineLibraryCard[]> => {
     restoreOfflineLibraryPinSources();
-    await inferPinSourcesFromLibraryIndex();
+    // Legacy pins without metadata must not hide already indexed cards.
+    await inferPinSourcesFromLibraryIndex().catch(() => {});
     const groups = useLocalPlaybackStore.getState().listPinnedGroups()
       .filter(group => group.pinSource.kind !== 'library');
     const hydrated = await hydrateOfflineLibraryCards(groups);
     return hydrated.filter(card => offlineTrackCount(card) > 0);
   }, []);
 
-  const reconcileWithDisk = useCallback(
-    () => Promise.all([reconcileAllLibraryTiersFromDisk(), refreshOfflineDiskSizes()]),
-    [refreshOfflineDiskSizes],
-  );
+  const refreshCards = useCallback(() => {
+    const generation = ++cardsRefreshGenerationRef.current;
+    const isCurrent = () => cardsMountedRef.current && generation === cardsRefreshGenerationRef.current;
+    const reconcile = () => {
+      cardReconcileRef.current ??= reconcileAllLibraryTiersFromDisk()
+        .then(refreshOfflineDiskSizes)
+        .finally(() => { cardReconcileRef.current = null; });
+      return cardReconcileRef.current;
+    };
+    void showCardsThenReconcile(readCards, reconcile, hydrated => {
+      setCards(hydrated.filter(card => !pendingCardDeletesRef.current.has(offlineLibraryCardKey(card))));
+      setLoading(false);
+    }, isCurrent).catch(() => {
+      if (isCurrent()) setLoading(false);
+    });
+  }, [readCards, refreshOfflineDiskSizes]);
 
   useEffect(() => {
-    const generation = ++cardsRefreshGenerationRef.current;
-    let cancelled = false;
-    const isCurrent = () => !cancelled && generation === cardsRefreshGenerationRef.current;
-    if (!hasLoadedOnceRef.current) {
-      setLoading(true);
-    }
-    void showCardsThenReconcile(readCardsFromIndex, reconcileWithDisk, hydrated => {
-      if (!isCurrent()) return false;
-      setCards(hydrated);
-      setLoading(false);
-      hasLoadedOnceRef.current = true;
-      return true;
-    }).catch(() => {
-      if (!isCurrent()) return;
-      setLoading(false);
-      hasLoadedOnceRef.current = true;
-    });
-    return () => { cancelled = true; };
-  }, [pinRefreshKey, mediaDir, favoritesTrackCount, readCardsFromIndex, reconcileWithDisk]);
+    cardsMountedRef.current = true;
+    refreshCards();
+    return () => {
+      cardsMountedRef.current = false;
+      cardsRefreshGenerationRef.current += 1;
+    };
+  }, [pinRefreshKey, mediaDir, favoritesTrackCount, refreshCards]);
 
   const handleDeleteCard = useCallback((card: OfflineLibraryCard) => {
-    cardsRefreshGenerationRef.current += 1;
     const key = offlineLibraryCardKey(card);
+    if (pendingCardDeletesRef.current.has(key)) return;
+    pendingCardDeletesRef.current.add(key);
     setCards(prev => prev.filter(c => offlineLibraryCardKey(c) !== key));
-    void deleteAlbum(card.pinSource.sourceId, card.serverIndexKey, card.pinSource).then(() => {
-      void refreshOfflineDiskSizes();
-    });
-  }, [deleteAlbum, refreshOfflineDiskSizes]);
+    const finish = () => {
+      pendingCardDeletesRef.current.delete(key);
+      if (cardsMountedRef.current) refreshCards();
+    };
+    void deleteAlbum(card.pinSource.sourceId, card.serverIndexKey, card.pinSource).then(finish, finish);
+  }, [deleteAlbum, refreshCards]);
 
   useEffect(() => {
     // React Compiler set-state-in-effect rule: state set from an external subscription/event callback.
@@ -186,31 +199,32 @@ export default function OfflineLibrary() {
   useThrottledOnChange(libraryTrackCount, () => { void refreshOfflineDiskSizes(); }, DISK_SIZE_REFRESH_MS);
 
   useEffect(() => {
-    const refresh = () => {
-      void showCardsThenReconcile(readCardsFromIndex, reconcileWithDisk, hydrated => {
-        setCards(hydrated);
-        return true;
-      }).catch(() => {});
-    };
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible') refreshCards();
     };
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', refresh);
+    window.addEventListener('focus', refreshCards);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', refreshCards);
     };
-  }, [readCardsFromIndex, reconcileWithDisk]);
+  }, [refreshCards]);
 
-  const countByType = (type: FilterType) => {
-    if (type === 'all') return cards.length;
-    return cards.filter(c => (c.pinSource.kind ?? 'album') === type).length;
-  };
-
-  const filtered = filter === 'all'
-    ? cards
-    : cards.filter(c => (c.pinSource.kind ?? 'album') === filter);
+  const downloads = useMemo(
+    () => offlineDownloadCards([...downloadPins, ...failedDownloadPins], downloadJobs, resolveIndexKey),
+    [downloadPins, failedDownloadPins, downloadJobs],
+  );
+  const pendingKeys = new Set(downloads.map(download => download.key));
+  const completedCards = cards.filter(card => !pendingKeys.has(
+    offlinePinCardKey(resolveIndexKey(card.serverIndexKey), card.pinSource.kind, card.pinSource.sourceId),
+  ));
+  const countByType = (type: FilterType) => completedCards.filter(c => type === 'all' || c.pinSource.kind === type).length
+    + downloads.filter(download => type === 'all' || download.pinKind === type).length;
+  const filter = countByType(selectedFilter) > 0 ? selectedFilter : 'all';
+  const filtered = completedCards.filter(card => filter === 'all' || card.pinSource.kind === filter);
+  const downloadItems: OfflineGridItem[] = downloads
+    .filter(download => filter === 'all' || download.pinKind === filter)
+    .map(download => ({ kind: 'download', download }));
 
   const cacheQueueTrackCount = useMemo(
     () => countEphemeralCacheTracks(),
@@ -266,9 +280,7 @@ export default function OfflineLibrary() {
     return out;
   }, [showCacheQueueCard, showFavoritesCard]);
 
-  const gridItems = useMemo((): OfflineGridItem[] => {
-    return [...systemGridItems, ...filtered.map(card => ({ kind: 'card' as const, card }))];
-  }, [filtered, systemGridItems]);
+  const gridItems: OfflineGridItem[] = [...systemGridItems, ...downloadItems, ...filtered.map(card => ({ kind: 'card' as const, card }))];
 
   const runWithCardServer = useCallback(async (
     card: OfflineLibraryCard,
@@ -526,6 +538,12 @@ export default function OfflineLibrary() {
   const renderGridItem = (item: OfflineGridItem) => {
     if (item.kind === 'cache') return renderCacheQueueCard();
     if (item.kind === 'favorites') return renderFavoritesCard();
+    if (item.kind === 'download') return (
+      <OfflineDownloadCard
+        download={item.download}
+        serverName={showServerLabels && item.download.serverId ? serverNames[item.download.serverId] : undefined}
+      />
+    );
     return renderCard(item.card);
   };
 
@@ -638,6 +656,7 @@ export default function OfflineLibrary() {
       itemKey={(item, _i) => {
         if (item.kind === 'cache') return OFFLINE_CACHE_GRID_KEY;
         if (item.kind === 'favorites') return OFFLINE_FAVORITES_GRID_KEY;
+        if (item.kind === 'download') return item.download.key;
         return offlineLibraryCardKey(item.card);
       }}
       rowVariant="offline"
@@ -694,6 +713,7 @@ export default function OfflineLibrary() {
     { id: 'album', labelKey: 'connection.offlineFilterAlbums' },
     { id: 'playlist', labelKey: 'connection.offlineFilterPlaylists' },
     { id: 'artist', labelKey: 'connection.offlineFilterArtists' },
+    { id: 'track', labelKey: 'sidebar.tracks' },
   ];
 
   return (
@@ -733,13 +753,15 @@ export default function OfflineLibrary() {
         })}
       </div>
 
-      {loading ? (
+      {loading && downloadItems.length === 0 ? (
         <div className="empty-state">{t('common.loading', { defaultValue: 'Loading…' })}</div>
       ) : gridItems.length === 0 ? (
         <div className="empty-state">{t('connection.offlineLibraryEmpty')}</div>
       ) : filter === 'artist' ? (
         <>
-          {systemGridItems.length > 0 && renderOfflineGrid(systemGridItems, systemGridItems.length)}
+          {systemGridItems.length + downloadItems.length > 0 && renderOfflineGrid(
+            [...systemGridItems, ...downloadItems], systemGridItems.length + downloadItems.length,
+          )}
           {filtered.length > 0 ? renderArtistGroups() : null}
         </>
       ) : (

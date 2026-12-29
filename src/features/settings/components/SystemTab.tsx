@@ -24,6 +24,7 @@ import SettingsSubSection from '@/features/settings/components/SettingsSubSectio
 import DesktopOnly from '@/features/settings/components/DesktopOnly';
 import { SettingsGroup } from '@/features/settings/components/SettingsGroup';
 import { SettingsToggle } from '@/features/settings/components/SettingsToggle';
+import { NvidiaWaylandRendererSetting } from './NvidiaWaylandRendererSetting';
 import { SettingsSubCard, SettingsField } from '@/features/settings/components/SettingsSubCard';
 import { BackupSection } from '@/features/settings/components/BackupSection';
 import { SystemTouchView } from '@/features/settings/components/SystemTouchView';
@@ -266,6 +267,7 @@ export function SystemTab() {
                   checked={auth.linuxWebkitInputForceRepaint}
                   onChange={auth.setLinuxWebkitInputForceRepaint}
                 />
+                <NvidiaWaylandRendererSetting />
                 {waylandTextRenderAvailable && (
                   <SettingsSubCard style={{ marginTop: '0.85rem' }}>
                     <SettingsField

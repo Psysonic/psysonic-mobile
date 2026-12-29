@@ -67,6 +67,7 @@ impl LibraryStore {
             mainstage_read_op_owner: Mutex::new(None),
             bulk_ingest_active: AtomicBool::new(false),
             swap_in_progress: AtomicBool::new(false),
+            read_only: false,
             migration_write_barrier,
         })
     }
@@ -110,8 +111,50 @@ impl LibraryStore {
             mainstage_read_op_owner: Mutex::new(None),
             bulk_ingest_active: AtomicBool::new(false),
             swap_in_progress: AtomicBool::new(false),
+            read_only: false,
             migration_write_barrier: Arc::new(Default::default()),
         })
+    }
+
+    /// Open an existing library for reading only: no migration, no repair, and every write
+    /// fails, the write handle included. For a reader beside the app (Android Auto's service
+    /// while the app is closed); WAL lets the app open and write the same file meanwhile.
+    ///
+    /// Fails when there is no library yet or its schema is not this version's, which the app
+    /// brings about when it opens.
+    pub fn open_read_only(db_path: &Path) -> Result<Self, String> {
+        let open = || -> rusqlite::Result<Connection> {
+            let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            configure_read_connection(&conn)?;
+            Ok(conn)
+        };
+        let conns = (|| Ok((open()?, open()?, open()?, open()?)))()
+            .map_err(|error: rusqlite::Error| error.to_string())?;
+        let (write_conn, read_conn, mainstage_read_conn, scope_detail_read_conn) = conns;
+        for conn in [&read_conn, &mainstage_read_conn, &scope_detail_read_conn] {
+            // Only multi-library dedup needs the sidecar; the rest reads without it.
+            if let Err(e) = crate::identity::attach_cluster_read_file(conn, db_path) {
+                crate::app_eprintln!("[library-db] read-only: identity sidecar unavailable: {e}");
+            }
+        }
+        let store = Self {
+            write_conn: Mutex::new(write_conn),
+            read_conn: Mutex::new(read_conn),
+            mainstage_read_conn: Mutex::new(mainstage_read_conn),
+            scope_detail_read_conn: Mutex::new(scope_detail_read_conn),
+            read_op_owner: Mutex::new(None),
+            mainstage_read_op_owner: Mutex::new(None),
+            bulk_ingest_active: AtomicBool::new(false),
+            swap_in_progress: AtomicBool::new(false),
+            read_only: true,
+            migration_write_barrier: Arc::new(Default::default()),
+        };
+        store.verify_operational_schema()?;
+        Ok(store)
+    }
+
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     /// Open a production library DB file (read/write) — for local perf probes in tests.
@@ -229,6 +272,7 @@ impl LibraryStore {
             mainstage_read_op_owner: Mutex::new(None),
             bulk_ingest_active: AtomicBool::new(false),
             swap_in_progress: AtomicBool::new(false),
+            read_only: false,
             migration_write_barrier: Arc::new(Default::default()),
         }
     }
@@ -310,8 +354,7 @@ fn configure_read_connection(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Unicode lowercase is applied only to the grouped album credit. The persisted
-/// `artist.name_fold` remains the indexed join side, avoiding a full artist scan.
+/// Register on every read/write handle, including reopen, staged and memory DBs.
 fn register_sql_functions(conn: &Connection) -> rusqlite::Result<()> {
     conn.create_scalar_function(
         "psysonic_lower_name",
@@ -320,6 +363,19 @@ fn register_sql_functions(conn: &Connection) -> rusqlite::Result<()> {
         |ctx| {
             let name: String = ctx.get(0)?;
             Ok(name.trim().to_lowercase())
+        },
+    )?;
+    conn.create_scalar_function(
+        "psysonic_artist_sort_key",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let name: String = ctx.get(0)?;
+            let ignored: Option<String> = ctx.get(1)?;
+            Ok(crate::artist_sort::sort_key_for_display_name(
+                &name,
+                crate::artist_sort::ignored_articles_or_default(ignored.as_deref()),
+            ))
         },
     )
 }

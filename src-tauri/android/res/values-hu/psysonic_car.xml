@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="car_play_failed">A(z) %1$s nem játszható le</string>
+</resources>

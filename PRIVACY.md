@@ -26,7 +26,7 @@ Everything below is **off by default** or runs only when you actively use the fe
 Psysonic can connect to one or more scrobble services in Settings → Integrations. Each service you connect is opt-in and independent; nothing is sent to a service you have not connected. Supported service classes:
 
 - **Audioscrobbler / GNU FM services** — Last.fm, Libre.fm, Rocksky (AT Protocol), and any self-hosted GNU FM-compatible instance
-- **ListenBrainz** — the public ListenBrainz.org service, or a self-hosted instance (e.g. Koito) via its ListenBrainz-compatible API
+- **ListenBrainz** — the public ListenBrainz.org service, or a self-hosted instance (e.g. Koito, Earlog or Playtrail) via its ListenBrainz-compatible API
 - **Maloja** — your own self-hosted Maloja server (native API or its ListenBrainz-compatible API)
 
 To each connected service, Psysonic may send:
@@ -35,6 +35,15 @@ To each connected service, Psysonic may send:
 - **Love / Unlove** — when you mark a track as loved, on services that support it
 
 Additionally, the one service you choose as your **primary** is queried to enrich the UI (your loved tracks, similar artists, track and artist info, and listening stats). All requests go directly from your device to the service's own host — the public service's host (e.g. the [Last.fm API](https://www.last.fm/api), [ListenBrainz](https://listenbrainz.org)) or, for self-hosted services, the server URL you entered. Credentials (session keys / API tokens) are stored locally and are only sent to the service they belong to. You can disconnect any service at any time in Settings.
+
+### Shared listening statistics (your own Psysonic Hub)
+If you run a [Psysonic Hub](https://github.com/Psysonic/psysonic-hub) and turn on **Scrobble here** for it in the Music Network, Psysonic sends your listens to that hub. The switch is off by default, and earlier listens go along only after you agree. The hub is your own server; the Psysonic project has no access to it.
+
+- **Each listen** — title, artist, album, album artist, genre, year, track length, the ID of the cover on your music server, when you started and your time zone's offset, how long you listened, whether the track was finished and why it ended (for example skipped)
+- **This device** — its name, its type and a random ID that stays the same, so the hub can tell your devices apart
+- **An import** — when you start one on the hub's settings page and **Scrobble here** is on, Psysonic reads your listening history from Last.fm or your music server and passes it on with the same details, together with your user name there. For a music server it adds a key computed from its address and your user name, so that two servers are not mixed up; the hub cannot read the address from it.
+
+Artists you excluded from scrobbling are left out of both. Turning the switch off ends a running import. If you entered the hub's address with `http://`, or as a plain address in your home network, the connection is not encrypted.
 
 ### Lyrics: LRCLIB and NetEase Cloud Music
 All lyrics sources are off for new installs; you choose them in Settings → Lyrics.

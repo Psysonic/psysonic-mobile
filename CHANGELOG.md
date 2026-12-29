@@ -13,30 +13,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Added
 
-### Scrobble to Sonosphere
+### Mini player: choose where it opens
 
-**By [@edideaur](https://github.com/edideaur), PR [#1935](https://github.com/Psysonic/psysonic/pull/1935)**
+**By [@NachoPola16](https://github.com/NachoPola16), PR [#1940](https://github.com/Psysonic/psysonic/pull/1940), requested in [#1892](https://github.com/Psysonic/psysonic/issues/1892)**
 
-* **Settings → Music Network** lists Sonosphere, a Last.fm-compatible scrobbling service. Create an API key and shared secret in your Sonosphere account settings, enter them, and authorize Psysonic in your browser. Psysonic then sends scrobbles and Now Playing there.
+* **Settings → Appearance → Mini player position** places the mini player in one of the four corners or centred at the top or bottom of the screen. It opens there, the reset button sends it there, and changing the setting moves it right away. Bottom right stays the default.
+* Not shown on tiling window managers, which place windows themselves.
 
-### "Unleash Your Music" in About
+### AutoDJ — gapless album playback
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1937](https://github.com/Psysonic/psysonic/pull/1937)**
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1956](https://github.com/Psysonic/psysonic/pull/1956)**
 
-* **Settings → System → About** shows the Psysonic motto "Unleash Your Music" under the app name, in the same style as on the login screen.
+* Enable **Gapless album playback** in AutoDJ to preserve the original joins between consecutive tracks on an album, even when only part of the album is queued.
 
-### Orbit with a Subsonic proxy's streaming tracks
+### Themes: spectrum analyzer in the home hero
 
-**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1932](https://github.com/Psysonic/psysonic/pull/1932)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1960](https://github.com/Psysonic/psysonic/pull/1960)**
 
-* Through a Subsonic proxy in front of your server, Orbit guests can now suggest the proxy's streaming tracks. A suggestion reaches the host within seconds instead of after a minute or not at all, and host and guests stay in sync on it after the proxy has downloaded it. Library tracks work as before, and with an older host or guest Orbit falls back to the previous way.
+* A theme can now show the live spectrum analyzer in the large album banner on the home page. It runs while music plays, with or without the banner's background image. Themes that don't use it look the same as before.
 
-### Mini player: button to reset its size and position
+### Linux — experimental NVIDIA Wayland acceleration
 
-**By [@NachoPola16](https://github.com/NachoPola16), PR [#1938](https://github.com/Psysonic/psysonic/pull/1938), requested in [#1889](https://github.com/Psysonic/psysonic/issues/1889)**
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1962](https://github.com/Psysonic/psysonic/pull/1962)**
 
-* A new button in the mini player's title bar puts the window back to its compact size in the bottom-right corner of the screen. Handy when a window manager such as PowerToys FancyZones opens the mini player in a large zone, or after an accidental resize.
-* The mini player now stays clear of the taskbar wherever it is docked, the first time it opens and after a reset.
+* Enable **Accelerated graphics on NVIDIA Wayland (Alpha)** under **Settings → System → Linux rendering** for smoother theme animations on supported setups. It is off by default and returns to compatibility mode if the trial is not saved.
+* If the app cannot open, run `psysonic --reset-nvidia-wayland-renderer` to reset the renderer preference.
+
+### Offline Library — download progress and retry cards
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1968](https://github.com/Psysonic/psysonic/pull/1968)**
+
+* See queued and active downloads alongside saved items. The progress count includes tracks already downloaded for that item.
+* Failed downloads stay visible with a **Retry** button. Temporary errors while checking the original file are retried automatically.
+
+### Song Info — see which server owns the track
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1971](https://github.com/Psysonic/psysonic/pull/1971)**
+
+* When browsing multiple servers, Song Info shows the name of the server the track comes from.
+
+### Scrobble to Earlog
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1988](https://github.com/Psysonic/psysonic/pull/1988)**
+
+* **Settings → Integrations → Music Network** lists Earlog, a self-hosted scrobble server. Enter your server address and API token, and Psysonic sends scrobbles and Now Playing there.
+
+### Artist page — community and personal top tracks
+
+**By [@devinimbesi](https://github.com/devinimbesi), PR [#1976](https://github.com/Psysonic/psysonic/pull/1976)**
+
+* Next to the **Top** tab, choose between **Community**, the ranking from your server, and **Personal**, your own most-played tracks by this artist.
+* The list still opens with five tracks. An arrow below it shows the rest, up to 50.
+* The **Top** tab now offers the same columns as **All**.
+
+### Scrobble to Playtrail
+
+**By [@limcrfudeag51](https://github.com/limcrfudeag51), PR [#1990](https://github.com/Psysonic/psysonic/pull/1990)**
+
+* **Settings → Integrations → Music Network** lists Playtrail, a self-hosted listening history. Enter your server address and API key, and Psysonic sends scrobbles and Now Playing there.
+
+### Music Network — self-hosted services in one menu
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1991](https://github.com/Psysonic/psysonic/pull/1991)**
+
+* **Settings → Integrations → Music Network** gathers the services you host yourself under **Self-hosted**: pick Earlog, Koito, Maloja, Playtrail or a GNU FM server from the menu, and only the fields it needs appear. Maloja is one entry with a choice of interface.
+* **Other ListenBrainz server** connects any service with a ListenBrainz-compatible API that has no entry of its own. Services you have already connected stay as they are.
+
+### Shared listening statistics on your hub
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1993](https://github.com/Psysonic/psysonic/pull/1993)**
+
+* Your **Psysonic Hub** now appears among the services in the **Music Network**. Turn on **Scrobble here** and this device adds its listens to the shared statistics of all your devices on the hub's web page. It is off by default, needs no extra sign-in, and asks before earlier listens go along.
+* Listens made while the hub is away are sent later. Needs a hub that supports listening statistics.
+* With it on, **Player Statistics** and **Rewind** cover all your devices. Switch between **All devices** and **This device** at the top; if the hub cannot be reached, you see this device.
+* The hub's settings page can take over your listening history from **Last.fm** and from your **Navidrome** (0.64 or newer) once. Psysonic fetches it with your existing sign-in; nothing starts until you ask for it there, and only while **Scrobble here** is on.
+
+### Keep artists out of your scrobbles
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1993](https://github.com/Psysonic/psysonic/pull/1993)**
+
+* Right-click an artist and choose **Don’t Scrobble**: their plays no longer go to Last.fm, ListenBrainz, your hub or any other service in the **Music Network**, neither as scrobble nor as Now Playing. Plays still waiting to be sent are dropped too, and importing a listening history into the hub leaves them out; what was already sent stays. The statistics on this device keep counting.
+* **Music Network → Excluded artists** lists them, with a way back for each. A switch there holds their plays back from your music server as well.
 
 ### iPhone and iPad: Liquid Glass
 
@@ -46,68 +103,148 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Pages, sheets and lists follow the iOS look, with the same layout and theme colours as before.
 * With the player held sideways, sheets and the "more" menu open in the right column, so cover and title stay visible.
 
-## Removed
+### Phones: a streaming quality for mobile data
 
-### Tour dates (Bandsintown)
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), suggested by arkra**
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1882](https://github.com/Psysonic/psysonic/issues/1882), PR [#1939](https://github.com/Psysonic/psysonic/pull/1939)**
+* **Settings → Audio → Streaming quality** has a bitrate and format of its own for mobile data. It applies from the next song on; downloads keep the original quality. Navidrome only.
 
-* Bandsintown no longer sends tour dates to apps like Psysonic: every artist came back with no shows, and Bandsintown declined a request for official access. The tour card on the Now Playing page, the tour section in the info tab of the queue and the Bandsintown setting under **Settings → Integrations** are gone, and Psysonic no longer contacts Bandsintown.
-* A saved Now Playing layout keeps all its other cards where you put them.
+### Android Auto: your whole library with the app closed
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* When Android Auto starts Psysonic by itself, artists, albums, genres, the Start tab, playlists, radio stations and voice search all work. Music that plays in the car carries on in the app at the same position.
+
+### Android Auto and CarPlay: long lists by letter
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* Libraries with more than 200 artists or albums open with a list of letters, so every entry can be reached. Before, the list ended after 200.
 
 ## Fixed
 
-### Security — stricter handling of server text and file access
+### AUR package verifies its source
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1941](https://github.com/Psysonic/psysonic/pull/1941)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1952](https://github.com/Psysonic/psysonic/pull/1952)**
 
-* Artist biographies and album notes from the server are cleaned with a stricter filter: only basic formatting and plain web links are kept, and links open in your browser instead of inside the app.
-* The app window can only read and write files in its own data folder and in files you pick in a save or open dialog. Exports, backups and imports work as before.
-* Opening folders, saving ZIP downloads, downloading updates, exporting logs and removing offline files now check their targets. A ZIP download no longer replaces an existing file with the same name; it is saved with a number added instead.
+* The `psysonic` AUR package now checks the sha256 of the downloaded release source instead of skipping the check. Already applied to 1.57.0; no rebuild needed.
 
-### Narrow windows no longer cut off the top bar and player bar
+### AUR package builds in a clean chroot
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1890](https://github.com/Psysonic/psysonic/issues/1890), PR [#1933](https://github.com/Psysonic/psysonic/pull/1933)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1954](https://github.com/Psysonic/psysonic/pull/1954), reported by nemonein on the AUR**
 
-* In a window narrower than 800 px (the compact layout with the bottom tab bar), a long song title stretched the whole layout wider than the window. The buttons on the right of the top bar, the last tab and the playback controls were pushed past the right edge. The layout now stays as wide as the window, and a long title scrolls inside the player bar instead.
+* Building the `psysonic` AUR package with `extra-x86_64-build` no longer fails at the linking step.
 
-### Streaming items from a Subsonic proxy work with the local index
+### Gapless — no Hi-Res stutter while the next track loads
 
-**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1928](https://github.com/Psysonic/psysonic/pull/1928)**
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1957](https://github.com/Psysonic/psysonic/pull/1957)**
 
-* Some Subsonic proxies add a streaming catalogue in front of your server and mark those items as external. With the local index on, Psysonic dropped them from search and could not open their album and artist pages. They now show up in live search and on the results page, and their pages open.
-* Pinning or downloading such a song for offline use no longer adds it to your library as an extra album.
-* With your whole server selected, an album or artist added since the last index sync now opens instead of showing "not found".
-
-### Covers for a Subsonic proxy's streaming albums
-
-**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1929](https://github.com/Psysonic/psysonic/pull/1929)**
-
-* Streaming albums from a Subsonic proxy in front of your server had no cover, because Psysonic asked for the cover under an id the proxy does not know. Their covers now load. Covers of your library albums load as before.
-
-### Skipping no longer jumps to the top of the queue after a proxy downloads a track
-
-**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1930](https://github.com/Psysonic/psysonic/pull/1930)**
-
-* A Subsonic proxy that downloads a streaming track on first play answers for it under a new id afterwards. The queue then lost track of that song, and the next skip jumped back to the first track. The queue now keeps the id the song was queued under.
-
-### Adding a proxy's streaming tracks to a playlist no longer times out
-
-**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1931](https://github.com/Psysonic/psysonic/pull/1931)**
-
-* A Subsonic proxy may download each streaming track before it confirms a playlist add, which takes about a minute per track. Psysonic gave up after 15 seconds, so the add always failed. It now waits a minute per added track, up to 10 minutes.
-
-### Composers show up with Navidrome libraries
-
-**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1936](https://github.com/Psysonic/psysonic/issues/1936), PR [#1942](https://github.com/Psysonic/psysonic/pull/1942)**
-
-* With a Navidrome library synced through Navidrome's own API, the Composers view said "No composers found" although the songs carry composer tags. Composers now show up. An existing library rebuilds its composer list once on the next start, with a short progress screen; no resync needed.
+* Preparing the next track no longer interrupts the current song to change the audio output rate.
 
 ### Offline plays reach your server later
 
 **By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1958](https://github.com/Psysonic/psysonic/pull/1958), reported by HiveMind on Discord**
 
 * Songs you play while your server is unreachable are now reported once the connection returns, with the time you actually listened, so they show up in Navidrome's recently played list and play counts. They are kept across restarts.
+
+### Track Artists — artists appear under the right letter
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1964](https://github.com/Psysonic/psysonic/pull/1964), reported in [#1910](https://github.com/Psysonic/psysonic/issues/1910)**
+
+* **All Artists → Track Artists** now applies the library's ignored articles consistently when sorting, grouping and filtering. For example, **The Rolling Stones** appears under **R** when the library ignores **The**.
+
+### Live search — show server errors instead of an empty result
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1965](https://github.com/Psysonic/psysonic/pull/1965), reported in [#1842](https://github.com/Psysonic/psysonic/issues/1842)**
+
+* If the server search fails and the local index finds nothing, live search now asks you to try again instead of saying there are no results. Local results are still available offline.
+
+### Audio — keep the same volume when the output reopens
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1966](https://github.com/Psysonic/psysonic/pull/1966), reported in [#1771](https://github.com/Psysonic/psysonic/issues/1771)**
+
+* The current track no longer gets about 1 dB louder when the audio output reopens during a Hi-Res crossfade or after switching audio devices.
+
+### Offline Library — browse downloaded albums while downloads run
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1967](https://github.com/Psysonic/psysonic/pull/1967), reported in [#1841](https://github.com/Psysonic/psysonic/issues/1841)**
+
+* Already downloaded items appear without waiting for active transfers to finish. Psysonic checks the files in the background and refreshes the list when the check is done.
+
+### Multi-server libraries — faster browsing and earlier results
+
+**By [@cucadmuh](https://github.com/cucadmuh), PR [#1970](https://github.com/Psysonic/psysonic/pull/1970)**
+
+* Album Artists and Tracks do less work per page, and background artist queries no longer tie up the main library reader.
+* Favorites shows results as servers respond. On Mainstage, New Releases and Recently Played can appear independently, and multi-server sections wait at most 500 ms after the first successful response for the remaining servers.
+
+### Local library index — no longer labelled as a preview
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1972](https://github.com/Psysonic/psysonic/pull/1972)**
+
+* The title of the local library index no longer says "(preview)" in any language. The index has been a regular, always-on part of the app for a long time.
+
+### Floating player bar no longer cuts off the page
+
+**By [@circle3451](https://github.com/circle3451), PR [#1984](https://github.com/Psysonic/psysonic/pull/1984)**
+
+* With the floating player bar on, an empty strip hid the bottom of the page above the bar. Albums and other content now continue behind it, and the last row can still be scrolled into full view.
+
+### Player statistics — "Days" is translated
+
+**By [@Rextens](https://github.com/Rextens), PR [#1989](https://github.com/Psysonic/psysonic/pull/1989), and [@Psychotoxical](https://github.com/Psychotoxical), PR [#1992](https://github.com/Psysonic/psysonic/pull/1992)**
+
+* The label for days with listening no longer appears in English in Norwegian, German, Spanish, French, Dutch, Romanian and Chinese.
+
+### Phones and TV: no more stutter on a slow connection
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by malachi**
+
+* Songs no longer break up into short pieces. Psysonic loads enough first, then the song plays through. On a very slow connection, expect a longer wait at the start.
+* On phones, the next song is loaded ahead as soon as the playing one is complete.
+
+### Phones: a dead spot no longer skips through the queue
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* Without a connection, the song waits and carries on where it stopped once the network is back. The next song waits as well, and Pause ends the wait. Covers that were missing appear afterwards.
+
+### Phones: quick switch between a server's two addresses
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by moldavia**
+
+* When you leave or join your home network, Psysonic finds the address that works within seconds, and the playing song goes on.
+
+### Android Auto and CarPlay: lists no longer stay empty
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by Fetta**
+
+* When the server is slow or silent, the car shows the last list or a message with a row to try again. The Start tab opens faster and no longer reloads with every song.
+* Android Auto shows when a song is loading or cannot be played.
+
+### iPhone: the player is right after iOS reloaded the app
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* When iOS reloads Psysonic in the background, the player shows the song that is playing, and Pause works right away. Before, the first tap started the song over.
+
+### Phones: favorite radio stations play on tap
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* A tap on a station in **Favorites** plays it, another tap stops it. Before, there was no way to start it there.
+
+### Phones: import themes and backups
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by VirtualWolf**
+
+* Importing a theme from a .zip file works on Android and iOS. On iOS, full and library backups can be imported as well.
+
+### Android TV: Play carries on after a dead spot
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
+
+* After a pause while a song was waiting for data, Play goes on where the song stood instead of starting it over. The player shows when a song is loading.
 
 
 ## [1.57.0]
@@ -256,6 +393,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * The login screen shows the current app icon, the Psysonic wordmark and the slogan **Unleash Your Music**.
 * **Restore from backup** below the form brings your settings, servers and library over from another computer before you log in. If servers are already saved, Psysonic asks before replacing them.
+
+### Orbit with a Subsonic proxy's streaming tracks
+
+**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1932](https://github.com/Psysonic/psysonic/pull/1932)**
+
+* Through a Subsonic proxy in front of your server, Orbit guests can now suggest the proxy's streaming tracks. A suggestion reaches the host within seconds instead of after a minute or not at all, and host and guests stay in sync on it after the proxy has downloaded it. Library tracks work as before, and with an older host or guest Orbit falls back to the previous way.
+
+### Scrobble to Sonosphere
+
+**By [@edideaur](https://github.com/edideaur), PR [#1935](https://github.com/Psysonic/psysonic/pull/1935)**
+
+* **Settings → Music Network** lists Sonosphere, a Last.fm-compatible scrobbling service. Create an API key and shared secret in your Sonosphere account settings, enter them, and authorize Psysonic in your browser. Psysonic then sends scrobbles and Now Playing there.
+
+### "Unleash Your Music" in About
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1937](https://github.com/Psysonic/psysonic/pull/1937)**
+
+* **Settings → System → About** shows the Psysonic motto "Unleash Your Music" under the app name, in the same style as on the login screen.
+
+### Mini player: button to reset its size and position
+
+**By [@NachoPola16](https://github.com/NachoPola16), PR [#1938](https://github.com/Psysonic/psysonic/pull/1938), requested in [#1889](https://github.com/Psysonic/psysonic/issues/1889)**
+
+* A new button in the mini player's title bar puts the window back to its compact size in the bottom-right corner of the screen. Handy when a window manager such as PowerToys FancyZones opens the mini player in a large zone, or after an accidental resize.
+* The mini player now stays clear of the taskbar wherever it is docked, the first time it opens and after a reset.
 
 ## Fixed
 
@@ -476,6 +638,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Navidrome added a new entry under Players with every Psysonic update, and more for the cover cache and for requests sent right after startup. Settings made on a player, such as transcoding or scrobbling, were lost with each new entry. Psysonic now identifies itself the same way on every request and across updates, so Navidrome keeps using one player per device.
 * Older entries stay in Navidrome's player list; you can delete them there.
 
+### Streaming items from a Subsonic proxy work with the local index
+
+**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1928](https://github.com/Psysonic/psysonic/pull/1928)**
+
+* Some Subsonic proxies add a streaming catalogue in front of your server and mark those items as external. With the local index on, Psysonic dropped them from search and could not open their album and artist pages. They now show up in live search and on the results page, and their pages open.
+* Pinning or downloading such a song for offline use no longer adds it to your library as an extra album.
+* With your whole server selected, an album or artist added since the last index sync now opens instead of showing "not found".
+
+### Covers for a Subsonic proxy's streaming albums
+
+**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1929](https://github.com/Psysonic/psysonic/pull/1929)**
+
+* Streaming albums from a Subsonic proxy in front of your server had no cover, because Psysonic asked for the cover under an id the proxy does not know. Their covers now load. Covers of your library albums load as before.
+
+### Skipping no longer jumps to the top of the queue after a proxy downloads a track
+
+**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1930](https://github.com/Psysonic/psysonic/pull/1930)**
+
+* A Subsonic proxy that downloads a streaming track on first play answers for it under a new id afterwards. The queue then lost track of that song, and the next skip jumped back to the first track. The queue now keeps the id the song was queued under.
+
+### Adding a proxy's streaming tracks to a playlist no longer times out
+
+**By [@saurasanchezpablo](https://github.com/saurasanchezpablo), PR [#1931](https://github.com/Psysonic/psysonic/pull/1931)**
+
+* A Subsonic proxy may download each streaming track before it confirms a playlist add, which takes about a minute per track. Psysonic gave up after 15 seconds, so the add always failed. It now waits a minute per added track, up to 10 minutes.
+
+### Narrow windows no longer cut off the top bar and player bar
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1890](https://github.com/Psysonic/psysonic/issues/1890), PR [#1933](https://github.com/Psysonic/psysonic/pull/1933)**
+
+* In a window narrower than 800 px (the compact layout with the bottom tab bar), a long song title stretched the whole layout wider than the window. The buttons on the right of the top bar, the last tab and the playback controls were pushed past the right edge. The layout now stays as wide as the window, and a long title scrolls inside the player bar instead.
+
+### Security — stricter handling of server text and file access
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1941](https://github.com/Psysonic/psysonic/pull/1941)**
+
+* Artist biographies and album notes from the server are cleaned with a stricter filter: only basic formatting and plain web links are kept, and links open in your browser instead of inside the app.
+* The app window can only read and write files in its own data folder and in files you pick in a save or open dialog. Exports, backups and imports work as before.
+* Opening folders, saving ZIP downloads, downloading updates, exporting logs and removing offline files now check their targets. A ZIP download no longer replaces an existing file with the same name; it is saved with a number added instead.
+
+### Composers show up with Navidrome libraries
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1936](https://github.com/Psysonic/psysonic/issues/1936), PR [#1942](https://github.com/Psysonic/psysonic/pull/1942)**
+
+* With a Navidrome library synced through Navidrome's own API, the Composers view said "No composers found" although the songs carry composer tags. Composers now show up. An existing library rebuilds its composer list once on the next start, with a short progress screen; no resync needed.
+
 ## Changed
 
 ### New seek bar style: Finewave
@@ -512,6 +720,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **By [@Psychotoxical](https://github.com/Psychotoxical), PR [#1823](https://github.com/Psysonic/psysonic/pull/1823)**
 
 * The Italian translation has been written anew from the English texts, since its original author did not answer the app store permission request in [#1772](https://github.com/Psysonic/psysonic/issues/1772). Wording differs in many places; corrections from Italian speakers are welcome.
+
+## Removed
+
+### Tour dates (Bandsintown)
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), reported in [#1882](https://github.com/Psysonic/psysonic/issues/1882), PR [#1939](https://github.com/Psysonic/psysonic/pull/1939)**
+
+* Bandsintown no longer sends tour dates to apps like Psysonic: every artist came back with no shows, and Bandsintown declined a request for official access. The tour card on the Now Playing page, the tour section in the info tab of the queue and the Bandsintown setting under **Settings → Integrations** are gone, and Psysonic no longer contacts Bandsintown.
+* A saved Now Playing layout keeps all its other cards where you put them.
+
 
 ## [1.56.0]
 

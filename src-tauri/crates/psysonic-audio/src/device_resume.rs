@@ -22,6 +22,7 @@ use tauri::Emitter;
 use tauri::Manager;
 
 use super::engine::AudioEngine;
+use super::helpers::effective_track_volume;
 use super::play_input::{url_format_hint, PlayInput};
 use super::progress_task::spawn_progress_task;
 use super::sink_swap::{swap_in_new_sink, SinkSwapInputs};
@@ -117,6 +118,7 @@ pub(crate) async fn try_resume_after_device_change(
                     mp4_probe_gate: None,
                     // A file on disk cannot be superseded mid-read.
                     superseded: None,
+                    cushion: None,
                 }
             }
             Err(e) => {
@@ -242,10 +244,11 @@ pub(crate) async fn try_resume_after_device_change(
     if engine.generation.load(Ordering::SeqCst) != gen {
         return ResumeOutcome::Superseded;
     }
-    let effective_volume = (snap.base_volume * snap.gain_linear).clamp(0.0, 1.0);
-    sink.set_volume(effective_volume);
+    sink.set_volume(effective_track_volume(snap.base_volume, snap.gain_linear));
     sink.pause();
-    if engine.gapless_enabled.load(Ordering::Relaxed) {
+    if engine.gapless_enabled.load(Ordering::Relaxed)
+        || engine.album_gapless_source.load(Ordering::Relaxed)
+    {
         let config = engine
             .stream_handle
             .lock()

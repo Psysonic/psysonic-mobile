@@ -94,6 +94,8 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
             let (track_id, server_key) = analysis_of(args);
             // AutoDJ: start past the song's quiet head and fade over the planned overlap.
             let start_secs = args["startSecs"].as_f64().filter(|s| *s > 0.05);
+            // A resumed song: loaded paused exactly there, `resume` then lets it sound.
+            let hold_at_start = args["holdAtStart"].as_bool().filter(|hold| *hold);
             let overlap = args["overlapSecs"].as_f64().map(|v| v as f32);
             let outgoing_fade = args["outgoingFadeSecs"].as_f64().map(|v| v as f32);
             tauri::async_runtime::block_on(commands::audio_play(
@@ -112,12 +114,14 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
                 server_key,    // server_id
                 None,          // local_original_verified
                 suffix,        // stream_format_suffix
-                None,          // start_paused
+                hold_at_start, // start_paused
                 start_secs,    // start_secs
-                None,          // require_start_seek
+                hold_at_start, // require_start_seek
                 overlap,       // crossfade_secs_override
                 outgoing_fade, // outgoing_fade_secs_override
                 None,          // manual_autodj_blend
+                None,          // album_gapless
+                None,          // prepare_album_gapless
                 app.clone(),
                 app.state::<AudioEngine>(),
             ))?;
@@ -144,6 +148,7 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
                 track_id,         // analysis_track_id
                 server_key,       // server_id
                 None,             // local_original_verified
+                None,             // album_gapless
                 app.clone(),
                 app.state::<AudioEngine>(),
             ))?;

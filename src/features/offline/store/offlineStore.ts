@@ -298,7 +298,7 @@ async function runOfflinePinDownloadWithServerLease(
     const ok = await checkDirAccessible({ path: mediaDir }).catch(() => false);
     if (!ok) {
       showToast('Speichermedium nicht gefunden. Bitte Verzeichnis in den Einstellungen prüfen.', 6000, 'error');
-      return 'completed';
+      return 'failed';
     }
   }
 
@@ -403,6 +403,7 @@ async function runOfflinePinDownloadWithServerLease(
       const prev = findLocalPlaybackEntry(song.id, serverId);
       if (!prev || !localEntrySatisfiesOriginalRequirement(prev, serverId)) {
         pendingSongs.push(song);
+        pendingIds.add(song.id);
         continue;
       }
       lp.upsertEntry({
@@ -423,7 +424,15 @@ async function runOfflinePinDownloadWithServerLease(
     return 'completed';
   }
 
+  const alreadyDownloaded = trackIds.filter(id => (
+    !pendingIds.has(id) && localEntrySatisfiesOriginalRequirement(findLocalPlaybackEntry(id, serverId), serverId)
+  )).length;
   jobStore.setState(state => ({
+    pinQueue: state.pinQueue.map(pin => (
+      pin.albumId === albumId && pin.serverId === serverId && pin.pinKind === type
+        ? { ...pin, downloadId, trackProgress: { alreadyDownloaded, total: trackIds.length } }
+        : pin
+    )),
     jobs: [
       ...state.jobs.filter(j => j.albumId !== albumId || (j.serverId && j.serverId !== serverId)),
       ...pendingSongs.map((s, i) => ({
@@ -446,9 +455,10 @@ async function runOfflinePinDownloadWithServerLease(
   let cancelled = false;
   const retryAttempts = new Map<string, number>();
   const retryNotBefore = new Map<string, number>();
+  let volumeUnavailable = false;
 
   const downloadNext = async () => {
-    while (!cancelled && !isCancelled()) {
+    while (!cancelled && !volumeUnavailable && !isCancelled()) {
       const song = pendingSongs[nextSongIndex++];
       if (!song) return;
 
@@ -464,7 +474,7 @@ async function runOfflinePinDownloadWithServerLease(
       // Touch shell: on mobile data a download the user did not allow there
       // waits here for Wi-Fi, between tracks and without a transfer slot.
       if (IS_MOBILE_SHELL) {
-        await waitForDownloadNetwork(task, () => cancelled || isCancelled());
+        await waitForDownloadNetwork(task, () => cancelled || volumeUnavailable || isCancelled());
         if (cancelled || isCancelled()) {
           cancelled = true;
           return;
@@ -475,6 +485,10 @@ async function runOfflinePinDownloadWithServerLease(
       if (cancelled || isCancelled()) {
         releaseTrackPermit();
         cancelled = true;
+        return;
+      }
+      if (volumeUnavailable) {
+        releaseTrackPermit();
         return;
       }
 
@@ -620,8 +634,10 @@ async function runOfflinePinDownloadWithServerLease(
           } catch (err) {
             error = typeof err === 'string' ? err : (err instanceof Error ? err.message : 'error');
             if (error === 'VOLUME_NOT_FOUND' && !isCancelled()) {
-              markOfflineDownloadCancelled(cancelKey);
-              showToast('Speichermedium nicht gefunden. Bitte Verzeichnis in den Einstellungen prüfen.', 6000, 'error');
+              if (!volumeUnavailable) {
+                showToast('Speichermedium nicht gefunden. Bitte Verzeichnis in den Einstellungen prüfen.', 6000, 'error');
+              }
+              volumeUnavailable = true;
             } else if (
               type === 'library'
               && error.includes(DISK_FULL_ERROR)
@@ -698,6 +714,15 @@ async function runOfflinePinDownloadWithServerLease(
   }
 
   await clearOfflineCancel({ downloadId }).catch(() => {});
+  if (volumeUnavailable) {
+    jobStore.setState(state => ({
+      jobs: state.jobs.map(job => (
+        job.downloadId === downloadId && (job.status === 'queued' || job.status === 'downloading')
+          ? { ...job, status: 'error' }
+          : job
+      )),
+    }));
+  }
   if (failedTracks > 0) {
     showToast(i18n.t('albums.offlineFailed', { name: albumName }), 6000, 'error');
   }
@@ -709,7 +734,7 @@ async function runOfflinePinDownloadWithServerLease(
     }));
   }, 2500);
   clearActiveAlbumGeneration();
-  return 'completed';
+  return failedTracks > 0 ? 'failed' : 'completed';
 }
 
 interface OfflineState {

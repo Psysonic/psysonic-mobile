@@ -71,6 +71,89 @@ pub(crate) fn publish_preloaded_if_current(
     true
 }
 
+/// The latest preload, and the address it is loading while it does. Phones only.
+static LATEST_PRELOAD: AtomicU64 = AtomicU64::new(0);
+static LOADING_NEXT: Mutex<Option<(u64, String)>> = Mutex::new(None);
+
+/// Phones: one song after the other on a slow line. See MOBILE.md "Deliberate differences".
+struct PhonePreload(u64);
+
+impl PhonePreload {
+    fn begin(url: &str) -> Option<Self> {
+        if !cfg!(any(target_os = "ios", target_os = "android")) {
+            return None;
+        }
+        let id = LATEST_PRELOAD.fetch_add(1, Ordering::SeqCst) + 1;
+        *LOADING_NEXT.lock().unwrap() = Some((id, url.to_string()));
+        Some(Self(id))
+    }
+
+    /// No other song was asked for since.
+    fn is_latest(&self) -> bool {
+        LATEST_PRELOAD.load(Ordering::SeqCst) == self.0
+    }
+
+    /// Waits until the playing song leaves the line to the next one. `false`: not wanted anymore.
+    async fn wait_for_line(
+        &self,
+        state: &AudioEngine,
+        snapshot: PreloadSnapshot,
+        next_secs: f64,
+        at_once: bool,
+    ) -> bool {
+        loop {
+            if !snapshot.is_current(state) || !self.is_latest() {
+                return false;
+            }
+            let remaining = if at_once {
+                None
+            } else {
+                crate::status_command::engine_status(state)
+                    .map(|now| (now.duration_secs - now.position_secs).max(0.0))
+            };
+            if super::stream::line_is_free_for_next(next_secs, remaining) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+}
+
+impl Drop for PhonePreload {
+    fn drop(&mut self) {
+        let mut loading = LOADING_NEXT.lock().unwrap();
+        if loading.as_ref().is_some_and(|(id, _)| *id == self.0) {
+            *loading = None;
+        }
+    }
+}
+
+/// Phones, before the gapless chain fetches the next song itself: waits for a preload of the same
+/// song and for the playing one to be loaded. `false`: another song plays by now. The desktop goes
+/// on at once.
+pub(crate) async fn wait_before_chain_fetch(
+    state: &AudioEngine,
+    snapshot: PreloadSnapshot,
+    url: &str,
+) -> bool {
+    if !cfg!(any(target_os = "ios", target_os = "android")) || url.starts_with("psysonic-local://")
+    {
+        return true;
+    }
+    while snapshot.is_current(state) {
+        let preloading = LOADING_NEXT
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(_, loading)| same_playback_target(loading, url));
+        if !preloading && super::stream::line_is_free_for_next(0.0, None) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
 fn publish_fresh_preload_if_current(
     generation: &AtomicU64,
     preload_epoch: &AtomicU64,
@@ -165,6 +248,22 @@ fn emit_preload_cancelled(app: &AppHandle, url: String, track_id: Option<String>
         "audio:preload-cancelled",
         PreloadEventPayload { url, track_id },
     );
+}
+
+/// The connection broke during a preload. Phones get a cancelled preload a little later, so the
+/// song is asked for again; the desktop leaves it to the start of the song.
+async fn line_was_lost(
+    app: &AppHandle,
+    phone: Option<PhonePreload>,
+    url: String,
+    track_id: Option<String>,
+    error: reqwest::Error,
+) -> Result<(), String> {
+    if phone.is_some() {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        emit_preload_cancelled(app, url, track_id);
+    }
+    Err(psysonic_core::log_sanitize::reqwest_error_text(error))
 }
 
 fn invalidate_preload_state(
@@ -272,7 +371,7 @@ pub async fn audio_preload(
         }
     }
 
-    let _ = duration_hint; // kept in API for compatibility
+    let phone = PhonePreload::begin(&url);
 
     // Throttle: wait 8 s before starting the background download so it does not
     // compete with the decode + sink-feed work of the just-started current track.
@@ -288,10 +387,23 @@ pub async fn audio_preload(
         }
     }
 
-    let response = crate::engine::playback_scoped_get(&state, &app, &url, server_id.as_deref())
-        .send()
-        .await
-        .map_err(psysonic_core::log_sanitize::reqwest_error_text)?;
+    if let Some(phone) = &phone {
+        let at_once = eager.unwrap_or(false);
+        if !phone
+            .wait_for_line(&state, snapshot, duration_hint, at_once)
+            .await
+        {
+            emit_preload_cancelled(&app, url, track_id_for_events);
+            return Ok(());
+        }
+    }
+
+    let _next_loads = phone.as_ref().map(|_| super::stream::NextLoads::begin());
+    let request = crate::engine::playback_scoped_get(&state, &app, &url, server_id.as_deref());
+    let mut response = match request.send().await {
+        Ok(response) => response,
+        Err(e) => return line_was_lost(&app, phone, url, track_id_for_events, e).await,
+    };
     if !response.status().is_success() {
         emit_preload_cancelled(&app, url, track_id_for_events);
         return Ok(());
@@ -304,18 +416,22 @@ pub async fn audio_preload(
             "[preload] skipped: next track is larger than {} MB",
             max / (1024 * 1024)
         );
-        emit_preload_cancelled(&app, url, track_id_for_events);
+        // Phones ask again after a cancelled preload, and this song stays too large.
+        if phone.is_none() {
+            emit_preload_cancelled(&app, url, track_id_for_events);
+        }
         return Ok(());
     }
     let mut data: Vec<u8> = Vec::new();
-    let mut response = response;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(psysonic_core::log_sanitize::reqwest_error_text)?
-    {
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(e) => return line_was_lost(&app, phone, url, track_id_for_events, e).await,
+        };
         // A skip meanwhile: stop the download instead of fetching a track nobody plays next.
-        if !snapshot.is_current(&state) {
+        let replaced = phone.as_ref().is_some_and(|phone| !phone.is_latest());
+        if !snapshot.is_current(&state) || replaced {
             emit_preload_cancelled(&app, url, track_id_for_events);
             return Ok(());
         }
@@ -324,7 +440,9 @@ pub async fn audio_preload(
                 "[preload] stopped: next track passed {} MB",
                 max / (1024 * 1024)
             );
-            emit_preload_cancelled(&app, url, track_id_for_events);
+            if phone.is_none() {
+                emit_preload_cancelled(&app, url, track_id_for_events);
+            }
             return Ok(());
         }
         data.extend_from_slice(&chunk);
@@ -489,6 +607,8 @@ mod tests {
             duration_secs: 60.0,
             replay_gain_linear: 1.0,
             base_volume: 1.0,
+            fadeout_trigger: std::sync::Arc::new(AtomicBool::new(false)),
+            fadeout_samples: std::sync::Arc::new(AtomicU64::new(0)),
             source_done: std::sync::Arc::new(AtomicBool::new(false)),
             cancel: cancel.clone(),
             sample_counter: std::sync::Arc::new(AtomicU64::new(0)),

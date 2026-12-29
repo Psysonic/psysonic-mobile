@@ -17,6 +17,8 @@ import { analysisTrackRefForTrack } from '@/features/playback/store/analysisTrac
 import { useAuthStore } from '@/store/authStore';
 import { sanitizePauseResumeFadeSecs } from '@/lib/audio/pauseResumeFade';
 import { isColdResumePending } from '@/features/playback/store/coldResumePlayback';
+import { playbackWanted } from '@/features/playback/store/playbackWanted';
+import { IS_MOBILE_SHELL } from '@/lib/util/platform';
 
 type SetState = (
   partial: Partial<PlayerState> | ((state: PlayerState) => Partial<PlayerState>),
@@ -62,6 +64,7 @@ export function createTransportLightActions(set: SetState, get: GetState): Pick<
         : null;
       set({
         isPlaying: false,
+        ...(IS_MOBILE_SHELL ? { isPlaybackBuffering: false } : {}),
         progress: 0,
         buffered: 0,
         currentTime: 0,
@@ -105,7 +108,8 @@ export function createTransportLightActions(set: SetState, get: GetState): Pick<
           void flushQueueSyncToServer(s.queueItems, s.currentTrack, s.currentTime);
         }
       }
-      set({ isPlaying: false, scheduledPauseAtMs: null, scheduledPauseStartMs: null, scheduledPauseBoundary: null, scheduledResumeAtMs: null, scheduledResumeStartMs: null });
+      // Mobile: the engine gives up a song that is still on its way (`audio_pause`).
+      set({ isPlaying: false, ...(IS_MOBILE_SHELL ? { isPlaybackBuffering: false } : {}), scheduledPauseAtMs: null, scheduledPauseStartMs: null, scheduledPauseBoundary: null, scheduledResumeAtMs: null, scheduledResumeStartMs: null });
       markPlaybackIdle();
     },
 
@@ -115,8 +119,7 @@ export function createTransportLightActions(set: SetState, get: GetState): Pick<
 
     togglePlay: () => {
       if (!tryAcquireTogglePlayLock()) return;
-      const { isPlaying } = get();
-      if (isPlaying) get().pause();
+      if (playbackWanted(get())) get().pause();
       else get().resume();
     },
   };

@@ -303,6 +303,10 @@ pub(crate) fn set_duck_gain(gain: f32) {
 pub(crate) fn output_headroom() -> f32 {
     MASTER_HEADROOM * duck_gain()
 }
+
+pub(crate) fn effective_track_volume(base_volume: f32, gain_linear: f32) -> f32 {
+    (base_volume.clamp(0.0, 1.0) * gain_linear * output_headroom()).clamp(0.0, 1.0)
+}
 pub(crate) const PARTIAL_LOUDNESS_MIN_BYTES: usize = 256 * 1024;
 pub(crate) const PARTIAL_LOUDNESS_EMIT_INTERVAL_MS: u64 = 900;
 
@@ -330,7 +334,7 @@ pub(crate) fn compute_gain(
         1.0
     };
     let gain_linear = gain_linear.min(1.0 / peak);
-    let effective = (volume.clamp(0.0, 1.0) * gain_linear * output_headroom()).clamp(0.0, 1.0);
+    let effective = effective_track_volume(volume, gain_linear);
     (gain_linear, effective)
 }
 

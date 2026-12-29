@@ -27,10 +27,14 @@ import {
   setGaplessPreloadingId,
 } from '@/features/playback/store/gaplessPreloadState';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
+import { useMeteredNetworkStore } from '@/lib/network/meteredNetwork';
 import { useAuthStore } from '@/store/authStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
 import { resetAuthStore, resetPlayerStore } from '@/test/helpers/storeReset';
 
 beforeEach(() => {
+  useMeteredNetworkStore.setState({ metered: false });
+  useMeteredStreamQualityStore.setState({ quality: null });
   resetAuthStore();
   resetPlayerStore();
   _resetGaplessPreloadStateForTest();
@@ -95,6 +99,28 @@ describe('playback preload invalidation', () => {
     expect(mocks.connectCacheListener).not.toBeNull();
     mocks.connectCacheListener?.();
     await vi.waitFor(() => expect(mocks.audioInvalidatePreloads).toHaveBeenCalledTimes(1));
+  });
+
+  it('drops the prepared next song when mobile data asks for another quality, not the playing one', async () => {
+    useMeteredStreamQualityStore.getState().setQuality({ maxBitRate: 96, format: 'opus' });
+    await Promise.resolve();
+    expect(mocks.audioInvalidatePreloads).not.toHaveBeenCalled();
+    const playing = usePlayerStore.getState().currentTrack;
+
+    useMeteredNetworkStore.setState({ metered: true });
+    await vi.waitFor(() => expect(mocks.audioInvalidatePreloads).toHaveBeenCalledTimes(1));
+    useMeteredStreamQualityStore.getState().setQuality({ maxBitRate: 128, format: 'opus' });
+    await vi.waitFor(() => expect(mocks.audioInvalidatePreloads).toHaveBeenCalledTimes(2));
+    useMeteredNetworkStore.setState({ metered: false });
+    await vi.waitFor(() => expect(mocks.audioInvalidatePreloads).toHaveBeenCalledTimes(3));
+    expect(usePlayerStore.getState().currentTrack).toBe(playing);
+  });
+
+  it('leaves the prepared next song alone when mobile data follows the address', async () => {
+    useMeteredNetworkStore.setState({ metered: true });
+    useMeteredNetworkStore.setState({ metered: false });
+    await Promise.resolve();
+    expect(mocks.audioInvalidatePreloads).not.toHaveBeenCalled();
   });
 
   it('serializes changes that arrive while native invalidation is in flight', async () => {

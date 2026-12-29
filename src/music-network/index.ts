@@ -11,6 +11,7 @@ export {
 } from './runtime/getMusicNetworkRuntime';
 export type { MusicNetworkStore, RuntimeHost } from './runtime/store';
 export { listPresets, getPreset } from './registry/presetRegistry';
+export { listConnectChoices, type SelfHostedChoice } from './registry/connectChoices';
 export {
   migrateLegacyLastfm,
   sanitizeScrobbleQueue,
@@ -38,6 +39,9 @@ export { MusicNetworkError, errorDetail, errorI18nKey, isMusicNetworkError } fro
 export type { MusicNetworkErrorCode } from './core/errors';
 export type {
   ArtistStats,
+  ListenHistoryEntry,
+  ListenHistoryPage,
+  ListenHistoryRequest,
   PresetId,
   RecentTrack,
   ScrobbleEvent,

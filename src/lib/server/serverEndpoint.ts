@@ -11,6 +11,7 @@ import {
   type ServerEndpoint,
 } from '@/lib/server/serverAddress';
 import { profileProbeFingerprint } from '@/lib/server/serverProbeFingerprint';
+import { IS_MOBILE_SHELL } from '@/lib/util/platform';
 
 export {
   allNormalizedAddresses,
@@ -231,15 +232,46 @@ function sleepMs(ms: number): Promise<void> {
 async function pingWithConnectRetries(
   profile: ServerProfile,
   endpointUrl: string,
+  stopped: () => boolean = () => false,
 ): Promise<PingWithCredentialsResult> {
   let ping = await pingWithCredentialsForProfile(profile, endpointUrl);
   if (ping.ok) return ping;
   for (let retry = 0; retry < CONNECT_PING_RETRIES; retry++) {
+    if (stopped()) return ping;
     await sleepMs(CONNECT_PING_RETRY_DELAY_MS);
+    if (stopped()) return ping;
     ping = await pingWithCredentialsForProfile(profile, endpointUrl);
     if (ping.ok) return ping;
   }
   return ping;
+}
+
+/** Head start of each address over the next one on a phone. */
+const ADDRESS_HEAD_START_MS = 1500;
+
+/**
+ * Mobile: see MOBILE.md "Deliberate differences". Pings the addresses in their LAN-first order,
+ * each one {@link ADDRESS_HEAD_START_MS} after the one before, and takes the first that answers
+ * OK. On the road a home address does not refuse, it hangs until the ping times out, and one
+ * after the other the public address got its turn after most of a minute. The head start also
+ * brings a phone back to the LAN, so there is no separate reclaim probe.
+ */
+async function pingStaggered(
+  profile: ServerProfile,
+  endpoints: ServerEndpoint[],
+): Promise<SuccessfulPickReachableResult | null> {
+  let answered = false;
+  return new Promise(resolve => {
+    const attempts = endpoints.map(async (endpoint, index) => {
+      if (index > 0) await sleepMs(index * ADDRESS_HEAD_START_MS);
+      if (answered) return;
+      const ping = await pingWithConnectRetries(profile, endpoint.url, () => answered);
+      if (!ping.ok || answered) return;
+      answered = true;
+      resolve({ ok: true, baseUrl: endpoint.url, endpoint, ping });
+    });
+    void Promise.allSettled(attempts).then(() => resolve(null));
+  });
 }
 
 /**
@@ -279,6 +311,12 @@ async function pickReachableBaseUrlRaw(
       return { ok: false, reason: 'unreachable' };
     }
 
+    const staggered = IS_MOBILE_SHELL && ordered.length > 1;
+    if (staggered) {
+      const found = await pingStaggered(profile, ordered);
+      if (found) return found;
+    }
+
     const cachedEntry = connectCache.get(profile.id);
     const cached = cachedEntry?.token === token ? cachedEntry.url : undefined;
 
@@ -288,6 +326,7 @@ async function pickReachableBaseUrlRaw(
     // through to the sticky sequence below; a reachable one upgrades the session.
     const preferred = ordered[0]!;
     if (
+      !staggered &&
       cached &&
       cached !== preferred.url &&
       preferred.kind === 'local' &&
@@ -300,8 +339,9 @@ async function pickReachableBaseUrlRaw(
     }
 
     // Apply sticky: move the cached endpoint (if still in the list) to the front.
-    const endpoints =
-      cached && ordered.some(e => e.url === cached)
+    const endpoints = staggered
+      ? []
+      : cached && ordered.some(e => e.url === cached)
         ? [
             ordered.find(e => e.url === cached)!,
             ...ordered.filter(e => e.url !== cached),

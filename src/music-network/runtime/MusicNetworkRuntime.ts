@@ -14,6 +14,8 @@ import type { CapabilitySet } from '../core/capabilities';
 import { MusicNetworkError } from '../core/errors';
 import type {
   ArtistStats,
+  ListenHistoryPage,
+  ListenHistoryRequest,
   PresetId,
   RecentTrack,
   ScrobbleEvent,
@@ -46,6 +48,15 @@ export interface ConnectOptions {
 
 function deriveAuthBase(origin: string): string {
   return origin ? `${origin.replace(/\/$/, '')}/api/auth/` : '';
+}
+
+/** Host (with a non-default port) of an address, '' when it does not parse. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return '';
+  }
 }
 
 export class MusicNetworkRuntime {
@@ -81,8 +92,10 @@ export class MusicNetworkRuntime {
     const fields = options.fields ?? {};
 
     const origin = (fields.baseUrl ?? '').trim().replace(/\/$/, '');
+    const userBase = `${origin}${preset.manifest.selfHostedApiSuffix ?? ''}`;
     const apiBase = preset.manifest.endpoints?.apiBase
-      ?? `${origin}${preset.manifest.selfHostedApiSuffix ?? ''}`;
+      ?? wire.normalizeBaseUrl?.(userBase)
+      ?? userBase;
     const authBase = preset.manifest.endpoints?.authBase ?? deriveAuthBase(origin);
     const apiKey = preset.bundled?.apiKey ?? (fields.apiKey ?? '').trim();
     const apiSecret = preset.bundled?.apiSecret ?? (fields.apiSecret ?? '').trim();
@@ -107,7 +120,7 @@ export class MusicNetworkRuntime {
       id: this.host.newId(),
       presetId,
       wireId: preset.manifest.wireId,
-      label: preset.manifest.displayName,
+      label: (preset.manifest.labelFromHost && hostOf(origin)) || preset.manifest.displayName,
       // Fixed-host presets resolve their base from the manifest; store '' so the
       // preset stays the single source of truth. Self-hosted presets persist the
       // resolved base (origin + suffix).
@@ -246,17 +259,24 @@ export class MusicNetworkRuntime {
       // list captured before the loop would report the old value for every
       // remaining entry — the hold below would never fire.
       targets: () => this.scrobbleTargets(),
+      isExcluded: event => this.isExcluded(event),
     }).finally(() => {
       this.owedFlush = null;
     });
     return this.owedFlush;
   }
 
+  private isExcluded(event: ScrobbleEvent): boolean {
+    return this.store.isExcluded?.(event) ?? false;
+  }
+
   async dispatchScrobble(event: ScrobbleEvent): Promise<void> {
+    if (this.isExcluded(event)) return;
     await dispatchScrobble(this.scrobbleTargets(), event, this.orchestratorDeps());
   }
 
   async dispatchNowPlaying(event: ScrobbleEvent): Promise<void> {
+    if (this.isExcluded(event)) return;
     const targets = this.scrobbleTargets().filter(
       a => a.capabilities.nowPlaying?.status === 'yes',
     );
@@ -321,6 +341,20 @@ export class MusicNetworkRuntime {
   async getRecentTracks(limit: number): Promise<RecentTrack[]> {
     const e = this.enrichment();
     return e ? e.wire.getRecentTracks(e.ctx, limit) : [];
+  }
+
+  /** Part of the listening history of one account, whether or not it is the primary. Throws when it fails. */
+  async getListenHistory(accountId: string, request: ListenHistoryRequest): Promise<ListenHistoryPage> {
+    const e = resolveEnrichment(this.store.getState().accounts.find(a => a.id === accountId));
+    if (!e) throw new MusicNetworkError('CAPABILITY_UNSUPPORTED', `Account ${accountId} has no listening history`);
+    try {
+      return await e.wire.getListenHistory(e.ctx, request);
+    } catch (error) {
+      if (error instanceof MusicNetworkError && error.code === 'AUTH_SESSION_INVALID') {
+        this.updateAccount(accountId, { sessionError: true });
+      }
+      throw error;
+    }
   }
 
   // ── URLs (enrichment primary) ───────────────────────────────────────────────

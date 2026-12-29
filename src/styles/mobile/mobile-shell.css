@@ -858,6 +858,49 @@ html[data-mobile-app][data-mobile-bars='collapsed'] .mobile-miniplayer {
   display: none;
 }
 
+/* Radio favorites: the whole tile plays or stops, the heart stays on top of it
+   with a larger invisible touch area. */
+.radio-fav-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* The text block is a stacking context of its own (transform), so it has to sit
+   above the button as a whole for the heart to be reachable; taps on the text
+   fall through to the button. */
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.app-shell[data-mobile-app] .album-card:has(> .radio-fav-tap) .album-card-artist {
+  overflow: visible;
+}
+
+.app-shell[data-mobile-app] .album-card:has(> .radio-fav-tap) .album-card-artist > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info .radio-favorite-btn {
+  position: relative;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info .radio-favorite-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px -16px -16px -8px;
+}
+
 /* Rails: 156px tiles, swipe instead of arrow buttons. */
 .app-shell[data-mobile-app] .album-row-nav {
   display: none;
@@ -6600,4 +6643,56 @@ html[data-mobile-app] .mobile-hub-scanner__cancel {
 .mobile-player__bar[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Small buttons from the shared pages keep their look and get a finger-sized target around it. */
+html[data-mobile-app] :is(
+  .artist-tracks-source-select,
+  .artist-tracks-tab,
+  .artist-top-tracks-toggle,
+  .service-menu__trigger,
+  .connect-service-btn,
+  .connect-service-actions .btn,
+  .hub-stats-card-actions .btn,
+  .scrobble-exclusions button
+) {
+  position: relative;
+}
+
+html[data-mobile-app] :is(
+  .artist-tracks-source-select,
+  .artist-tracks-tab,
+  .artist-top-tracks-toggle,
+  .service-menu__trigger,
+  .connect-service-btn,
+  .connect-service-actions .btn,
+  .hub-stats-card-actions .btn,
+  .scrobble-exclusions button
+)::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  min-width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+/* Rows below each other keep their targets apart. */
+html[data-mobile-app] .hub-stats-card-actions {
+  row-gap: 18px;
+}
+
+html[data-mobile-app] .scrobble-exclusions li {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+html[data-mobile-app] .custom-select-option {
+  padding-block: 0.75rem;
+}
+
+html[data-mobile-app] .service-menu__item {
+  min-height: 44px;
 }

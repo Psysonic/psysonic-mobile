@@ -363,7 +363,7 @@ export default function MobileSearchOverlay({ onClose, initialQuery }: {
         )}
 
         {/* ── No results ── */}
-        {!loading && query && !hasResults && !isLiveSearchDropdownBlocked(scope) && (
+        {!loading && query && results !== null && !hasResults && !isLiveSearchDropdownBlocked(scope) && (
           <div className="mobile-search-noresults">
             {t('search.noResults', { query: query.trim() })}
           </div>

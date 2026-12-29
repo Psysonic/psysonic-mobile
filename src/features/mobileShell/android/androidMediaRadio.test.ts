@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/util/platform', async importOriginal => ({ ...(await importOriginal<object>()), IS_ANDROID: true }));
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn() }));
 
+import { usePlaybackAlternativeStore } from '@/features/playback/store/playbackAlternativeStore';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { RADIO_STARTING_EVENT } from '@/features/playback/store/radioPlayer';
 import { makeTrack } from '@/test/helpers/factories';
@@ -10,6 +11,22 @@ import { resetAllStores } from '@/test/helpers/storeReset';
 import { installAndroidMediaCommands } from './androidMedia';
 
 const station = { id: 'r1', name: 'Jazz', streamUrl: 'https://x' };
+
+describe('a song that cannot be played', () => {
+  it('is named to the native side, which shows it in the car', () => {
+    const setPlaybackError = vi.fn();
+    window.PsysonicAndroidMedia = { setMetadata: vi.fn(), setPlayback: vi.fn(), setPlaybackError } as never;
+    const stop = installAndroidMediaCommands();
+    usePlaybackAlternativeStore.setState({ failure: { key: 'k', track: makeTrack({ title: 'Song' }) } as never });
+    usePlaybackAlternativeStore.setState({ status: 'ready' });
+    expect(setPlaybackError).toHaveBeenCalledTimes(1);
+    expect(setPlaybackError.mock.calls[0][0]).toContain('Song');
+    usePlaybackAlternativeStore.getState().close();
+    expect(setPlaybackError).toHaveBeenCalledTimes(1);
+    stop();
+    delete window.PsysonicAndroidMedia;
+  });
+});
 
 describe('radio state for the native media session', () => {
   let setRadio: ReturnType<typeof vi.fn>;

@@ -34,6 +34,7 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.car.app.connection.CarConnection
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import org.json.JSONObject
@@ -144,7 +145,7 @@ object PsysonicMedia {
     carRequests.clear()
     lateCarRequests.clear()
     for ((node, reply) in waiting) {
-      reply(ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems) ?: emptyList())
+      copiedCarItems(ctx, node, reply)
     }
   }
 
@@ -217,7 +218,7 @@ object PsysonicMedia {
   }
 
   /** The web view's Android Auto half is listening (androidAuto.ts reports it). */
-  private var carListsReady = false
+  @Volatile private var carListsReady = false
 
   fun webReady(): Boolean = webView != null && carListsReady
 
@@ -236,16 +237,150 @@ object PsysonicMedia {
     }
   }
 
+  // ── Android Auto lists out of the library index (PsysonicCarLibrary), app open or closed.
+
+  /** Reads and asks servers off the main thread; one slow server must not hold up the others. */
+  private val carThreads = java.util.concurrent.Executors.newFixedThreadPool(3) { r ->
+    Thread(r, "psysonic-car-lists").apply { isDaemon = true }
+  }
+
+  /**
+   * The list behind `node`. `standIn` says that a copy or nothing took its place, so the car
+   * should ask again once the app is open.
+   */
+  fun carList(ctx: Context, node: String, reply: (items: List<MediaBrowserCompat.MediaItem>?, standIn: Boolean) -> Unit) =
+    slowLists.ask(node, { done -> readCarList(ctx, node, done) }, reply)
+
+  /** Well below the ten seconds or so after which the car gives a list up. */
+  private const val CAR_LIST_LIMIT_MS = 4_000L
+
+  private val slowLists = PsysonicSlowList<List<MediaBrowserCompat.MediaItem>>(
+    limitMs = CAR_LIST_LIMIT_MS,
+    later = { ms, run -> main.postDelayed(run, ms) },
+    copy = { node, done ->
+      copiedCarItems(appContext, node) { items ->
+        if (!items.isNullOrEmpty()) android.util.Log.i("PsysonicAuto", "list ${node.substringBefore('|')}: library still reading, the copy's first")
+        done(items?.ifEmpty { null })
+      }
+    },
+    changed = { node -> PsysonicAutoService.listsChanged(listOf(node)) },
+    now = SystemClock::elapsedRealtime,
+  )
+
+  private fun readCarList(ctx: Context, node: String, reply: (items: List<MediaBrowserCompat.MediaItem>?, standIn: Boolean) -> Unit) {
+    val fromLibrary = PsysonicRules.carLibraryNode(node)
+    val elsewhere = {
+      if (webReady()) requestCarList(node) { reply(it, false) } else copiedCarItems(ctx, node) { reply(it, true) }
+    }
+    // The open app has playlists, stations and downloads at hand.
+    if (webReady() && !fromLibrary) return elsewhere()
+    carThreads.execute {
+      val started = SystemClock.elapsedRealtime()
+      val json = PsysonicCarLibrary.list(ctx, node)
+      val items = json?.let { runCatching { carItems(it.toString()) }.getOrNull() }
+      android.util.Log.i(
+        "PsysonicAuto",
+        "list ${node.substringBefore('|')}: ${items?.size ?: "none"} in ${SystemClock.elapsedRealtime() - started} ms" +
+          (json?.optJSONObject("took")?.let { " $it" } ?: ""),
+      )
+      main.post {
+        // Nothing in the library may only mean it was never read in.
+        if (items == null || (fromLibrary && items.isEmpty())) elsewhere() else reply(items, false)
+      }
+      if (json != null) fetchCarPictures(ctx, node, json)
+      if (json != null && node == "library") readLettersAhead(ctx)
+    }
+  }
+
+  /** The letters of a large library take seconds the first time; the core keeps them then. */
+  private fun readLettersAhead(ctx: Context) = carPictureThread.execute {
+    PsysonicCarLibrary.list(ctx, "artists")
+    PsysonicCarLibrary.list(ctx, "albums")
+  }
+
+  /** Pictures wait in a line of their own: lists and songs go first. */
+  private val carPictureThread = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+    Thread(r, "psysonic-car-pictures").apply { isDaemon = true }
+  }
+
+  /** Pictures a server was asked for since the service started; one it lacks is not asked for again. */
+  private val askedCarPictures = java.util.Collections.synchronizedSet(HashSet<String>())
+  private const val CAR_PICTURES_PER_LIST = 60
+
+  /** Covers the phone lacks: fetched after the list, which the car then asks for once more. */
+  private fun fetchCarPictures(ctx: Context, node: String, json: JSONObject) {
+    val sections = json.optJSONArray("sections") ?: return
+    val wanted = (0 until sections.length()).flatMap { s ->
+      val rows = sections.getJSONObject(s).optJSONArray("items")
+      (0 until (rows?.length() ?: 0)).mapNotNull { rows!!.getJSONObject(it).optJSONObject("fetch") }
+    }.filter { it.optString("file") !in askedCarPictures }.take(CAR_PICTURES_PER_LIST)
+    if (wanted.isEmpty()) return
+    carPictureThread.execute {
+      var fetched = 0
+      for (fetch in wanted) {
+        when (fetchPicture(ctx, fetch)) {
+          PsysonicCarHttp.Picture.Here -> fetched++
+          PsysonicCarHttp.Picture.None -> {}
+          // Out of reach: the rest would only wait for nothing.
+          PsysonicCarHttp.Picture.NoAnswer -> break
+        }
+      }
+      if (fetched > 0) main.post { PsysonicAutoService.listsChanged(listOf(node)) }
+    }
+  }
+
+  private fun fetchPicture(ctx: Context, fetch: JSONObject): PsysonicCarHttp.Picture {
+    val urls = fetch.optJSONArray("urls") ?: return PsysonicCarHttp.Picture.None
+    val file = java.io.File(fetch.optString("file"))
+    if (file.exists()) return PsysonicCarHttp.Picture.Here
+    val picture = PsysonicCarHttp.picture(ctx, (0 until urls.length()).map(urls::getString), file)
+    if (picture != PsysonicCarHttp.Picture.NoAnswer) askedCarPictures.add(file.path)
+    return picture
+  }
+
+  /** The playing song's cover; `done` runs on the main thread once it is there. */
+  fun fetchCarPicture(ctx: Context, fetch: JSONObject, done: (path: String) -> Unit) {
+    carPictureThread.execute {
+      if (fetchPicture(ctx, fetch) == PsysonicCarHttp.Picture.Here) main.post { done(fetch.optString("file")) }
+    }
+  }
+
+  /** Counts what the listener picked: only the last pick plays, however long the others took. */
+  private var carPick = 0
+
+  /**
+   * Plays what `make` finds in the library with the car player. Without an answer `otherwise`
+   * runs; with the app open by then, the app plays (`inApp`).
+   */
+  private fun playFromLibrary(ctx: Context, make: () -> JSONObject?, inApp: () -> Unit, otherwise: () -> Unit) {
+    val pick = ++carPick
+    carThreads.execute {
+      val made = make()
+      main.post {
+        when {
+          pick != carPick -> {}
+          webReady() && !PsysonicCarPlayer.active -> inApp()
+          made != null && PsysonicCarPlayer.playMade(ctx, made) -> {}
+          else -> otherwise()
+        }
+      }
+    }
+  }
+
+  /** The car is gone. */
+  fun closeCarLibrary(ctx: Context) = carThreads.execute { PsysonicCarLibrary.close(ctx) }
+
   // ── Android Auto lists: asked of the web view (androidAuto.ts), answered by carListResult.
   private var nextCarRequest = 1
-  private val carRequests = HashMap<Int, Pair<String, (List<MediaBrowserCompat.MediaItem>) -> Unit>>()
-  /** Requests answered empty after the timeout, by id: a late answer refreshes their list. */
+  private val carRequests = HashMap<Int, Pair<String, (List<MediaBrowserCompat.MediaItem>?) -> Unit>>()
+  /** Requests answered without the web view after the timeout, by id: a late answer refreshes their list. */
   private val lateCarRequests = HashMap<Int, String>()
   /** When a late answer last refreshed a list: a list that is always slow must not loop. */
   private val lateRefreshedAt = HashMap<String, Long>()
 
-  fun requestCarList(node: String, reply: (List<MediaBrowserCompat.MediaItem>) -> Unit) {
-    val view = webView ?: return reply(emptyList())
+  /** The list behind `node`, from the web view or the copy; null when neither has it. */
+  fun requestCarList(node: String, reply: (List<MediaBrowserCompat.MediaItem>?) -> Unit) {
+    val view = webView ?: return copiedCarItems(appContext, node, reply)
     val id = nextCarRequest++
     android.util.Log.i("PsysonicAuto", "list $node requested")
     carRequests[id] = node to reply
@@ -253,14 +388,14 @@ object PsysonicMedia {
       "window.__psyAutoList && window.__psyAutoList($id, ${JSONObject.quote(node)})",
       null,
     )
-    // No answer (web view busy or gone): an empty list beats a car screen that spins. Right
+    // No answer (web view busy or gone): the copy's list beats a car screen that spins. Right
     // after a start the library can be busy for longer (the Start tab stayed empty, car test
     // 21.10.): when the answer still comes, the car is told to ask again.
     main.postDelayed({
       carRequests.remove(id)?.let { (late, reply) ->
-        android.util.Log.w("PsysonicAuto", "list $late: no answer after 10 s, sent empty")
+        android.util.Log.w("PsysonicAuto", "list $late: no answer after 10 s, sending the copy's")
         lateCarRequests[id] = late
-        reply(emptyList())
+        copiedCarItems(appContext, late, reply)
       }
     }, 10_000)
   }
@@ -290,15 +425,56 @@ object PsysonicMedia {
     }
   }
 
+  /**
+   * The list behind `node` from the copy the app left, or for the tabs from the last run; null
+   * when there is neither. Reading the copy takes a moment too, so it happens off the main
+   * thread like the covers; `reply` runs on the main thread.
+   */
+  fun copiedCarItems(ctx: Context?, node: String, reply: (List<MediaBrowserCompat.MediaItem>?) -> Unit) {
+    carIconThread.execute {
+      val items = runCatching {
+        ctx?.let { PsysonicCarSnapshot.list(it, node) }?.let(::carItems)?.let { it + copyHint(ctx, node) }
+          ?: (if (node == PsysonicAutoService.ROOT) cachedCarTabsJson() else null)
+            ?.let(::carItems)?.takeIf { it.isNotEmpty() }
+      }.getOrNull()
+      main.post { reply(items) }
+    }
+  }
+
+  /**
+   * The copy holds no artists, albums and genres: a row in the library says so while the app
+   * is closed. With the app open (the copy only stands in for a slow answer) it would be wrong.
+   */
+  private fun copyHint(ctx: Context, node: String): List<MediaBrowserCompat.MediaItem> {
+    if (node != CAR_LIBRARY_NODE || webReady()) return emptyList()
+    val hint = PsysonicCarSnapshot.hint(ctx) ?: return emptyList()
+    val description = MediaDescriptionCompat.Builder()
+      .setMediaId(PsysonicAutoService.OPEN_ON_PHONE)
+      .setTitle(hint.optString("title"))
+      .setSubtitle(hint.optString("subtitle"))
+      .build()
+    return listOf(MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_PLAYABLE))
+  }
+
+  /** The library tab's node (`carplayContent.ts`). */
+  private const val CAR_LIBRARY_NODE = "library"
+
   private fun carListResult(id: Int, json: String) {
     val (node, reply) = carRequests.remove(id) ?: run {
       lateCarRequests.remove(id)?.let { late ->
         val now = SystemClock.elapsedRealtime()
-        if (now - (lateRefreshedAt[late] ?: 0L) > 60_000) {
+        if (lateRefreshedAt[late]?.let { now - it > 60_000 } != false) {
           android.util.Log.i("PsysonicAuto", "list $late: late answer, asking the car to reload")
           lateRefreshedAt[late] = now
           PsysonicAutoService.listsChanged(listOf(late))
         }
+      }
+      return
+    }
+    // The web view could not load the list: the copy's goes first, if it has rows.
+    if (JSONObject(json).optBoolean("failed")) {
+      copiedCarItems(appContext, node) { copied ->
+        if (copied.isNullOrEmpty()) carItemsAsync(json, reply) else reply(copied)
       }
       return
     }
@@ -419,24 +595,44 @@ object PsysonicMedia {
   }
 
   /**
-   * Android Auto is browsing (PsysonicAutoService is bound). The phone shows the car screen,
+   * Android Auto is there and reads the lists (`PsysonicRules.CarPresence`). The phone shows the car screen,
    * so Psysonic sits in the background with its web view paused, and a list that needs the
    * page's timers (an album, a playlist) would never answer. While the car is there the web
    * view stays running, as it does while music plays.
    */
   @Volatile private var carConnected = false
 
-  fun onCarConnected(connected: Boolean) {
+  private val car = PsysonicRules.CarPresence()
+  /** Android's own word on the car. Watched from the first car on, for as long as the process lives. */
+  private var carConnection: CarConnection? = null
+
+  /** The car started or stopped reading the lists (PsysonicAutoService). */
+  fun onCarBrowsing(ctx: Context, browsing: Boolean) {
     main.post {
-      carConnected = connected
-      // The car has its own EQ: the web view keeps ours out while it is there (androidCarEq.ts).
-      webView?.evaluateJavascript(
-        "window.__psyCarConnected && window.__psyCarConnected($connected)",
-        null,
-      )
-      refreshPlaybackState()
-      applyWebAwake()
+      car.browsing = browsing
+      if (carConnection == null) {
+        carConnection = CarConnection(ctx.applicationContext).also {
+          it.type.observeForever { type ->
+            car.onType(type)
+            updateCarConnected()
+          }
+        }
+      }
+      updateCarConnected()
     }
+  }
+
+  private fun updateCarConnected() {
+    if (car.connected == carConnected) return
+    carConnected = car.connected
+    android.util.Log.i("PsysonicAuto", "car ${if (carConnected) "connected" else "gone"}")
+    // The car has its own EQ: the web view keeps ours out while it is there (androidCarEq.ts).
+    webView?.evaluateJavascript(
+      "window.__psyCarConnected && window.__psyCarConnected($carConnected)",
+      null,
+    )
+    refreshPlaybackState()
+    applyWebAwake()
   }
 
   private fun keepWebAwake() = playing || carConnected || downloading
@@ -463,6 +659,9 @@ object PsysonicMedia {
 
   private fun playbackState(state: Int, positionMs: Long, speed: Float, updatedAt: Long): PlaybackStateCompat {
     val builder = PlaybackStateCompat.Builder().setActions(ACTIONS).setState(state, positionMs, speed, updatedAt)
+    if (state == PlaybackStateCompat.STATE_ERROR) {
+      builder.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, errorText)
+    }
     val ctx = appContext
     // The app's own buttons; the car player (app closed) has none of their state.
     if (carConnected && ctx != null && webReady()) {
@@ -542,6 +741,7 @@ object PsysonicMedia {
         PsysonicCarPlayer.command(ctx, name, seconds)
         return@post
       }
+      PsysonicCarPlayer.commandWhileHeld(name)
       if (!webReady()) {
         // The app is closed: the car player plays the copy the app left, if there is one.
         if (ctx != null && name == "play" && PsysonicCarSnapshot.resume(ctx) != null) {
@@ -573,25 +773,24 @@ object PsysonicMedia {
         }
         // Android Auto: a list row, or "Play … on Psysonic" by voice.
         override fun onPlayFromMediaId(mediaId: String?, extras: android.os.Bundle?) {
+          val inApp = {
+            // The app is up and plays the row itself; the car player gives way.
+            PsysonicCarPlayer.stop()
+            js("window.__psyAutoPlay && window.__psyAutoPlay(${JSONObject.quote(mediaId ?: "")})")
+          }
           when {
             mediaId == null -> {}
-            !webReady() && PsysonicCarPlayer.playNode(ctx, mediaId) -> {}
             mediaId == PsysonicAutoService.OPEN_ON_PHONE -> command("play")
-            else -> {
-              // The app is up and plays the row itself; the car player gives way.
-              PsysonicCarPlayer.stop()
-              js("window.__psyAutoPlay && window.__psyAutoPlay(${JSONObject.quote(mediaId)})")
+            webReady() -> inApp()
+            PsysonicRules.carResumeNode(mediaId) -> PsysonicCarPlayer.resume(ctx)
+            else -> playFromLibrary(ctx, { PsysonicCarLibrary.play(ctx, mediaId) }, inApp) {
+              if (!PsysonicCarPlayer.playNode(ctx, mediaId)) android.util.Log.w("PsysonicAuto", "nothing to play")
             }
           }
         }
         // "Play … on Psysonic": the spoken text, plus what the assistant made of it (a song,
         // album, artist or playlist and its fields), handed on like a Siri request.
         override fun onPlayFromSearch(query: String?, extras: android.os.Bundle?) {
-          if (!webReady() && PsysonicCarSnapshot.exists(ctx)) {
-            PsysonicCarPlayer.search(ctx, query, extras)
-            return
-          }
-          PsysonicCarPlayer.stop()
           val request = JSONObject()
             .put("query", query ?: "")
             .put("focus", extras?.getString(MediaStore.EXTRA_MEDIA_FOCUS) ?: "")
@@ -599,7 +798,17 @@ object PsysonicMedia {
             .put("artist", extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST) ?: "")
             .put("album", extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM) ?: "")
             .put("playlist", extras?.getString(MediaStore.EXTRA_MEDIA_PLAYLIST) ?: "")
-          js("window.__psyAutoSearch && window.__psyAutoSearch($request)")
+          val inApp = {
+            PsysonicCarPlayer.stop()
+            js("window.__psyAutoSearch && window.__psyAutoSearch($request)")
+          }
+          if (webReady()) return inApp()
+          val wantsPlaylist = request.optString("focus") == MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE
+          // The core adds to its copy: this one goes to the web view if the app opens meanwhile.
+          val asked = JSONObject(request.toString())
+          playFromLibrary(ctx, { PsysonicCarLibrary.search(ctx, asked, wantsPlaylist) }, inApp) {
+            PsysonicCarPlayer.search(ctx, query, extras)
+          }
         }
       })
       // Android Auto only offers the app once the session states what it can do.
@@ -630,10 +839,59 @@ object PsysonicMedia {
     )
   }
 
-  fun reportNative(isPlaying: Boolean, positionMs: Long) = setPlayback(isPlaying, positionMs)
+  /** `buffering`: playback is wanted, but no sound comes out yet. */
+  fun reportNative(isPlaying: Boolean, positionMs: Long, buffering: Boolean = false) =
+    setPlayback(isPlaying, positionMs, buffering)
+
+  /** The song the web view reported while the car player had the session. */
+  private var heldBackMetadata: String? = null
+
+  private fun webMetadata(json: String) {
+    heldBackMetadata = if (PsysonicCarPlayer.active) json else null
+    if (heldBackMetadata == null) setMetadata(json)
+  }
+
+  // ── A song that cannot be played, said on the car's screen: the driver does not see the app's
+  // own message on the phone.
+  private var errorText = ""
+  private const val ERROR_SHOWN_MS = 8_000L
+
+  /** Back to the paused song, whose Play button the message covers. */
+  private val endError = Runnable {
+    val s = session ?: return@Runnable
+    val current = s.controller.playbackState ?: return@Runnable
+    if (current.state != PlaybackStateCompat.STATE_ERROR) return@Runnable
+    s.setPlaybackState(
+      playbackState(PlaybackStateCompat.STATE_PAUSED, current.position, 0f, SystemClock.elapsedRealtime()),
+    )
+  }
+
+  fun showError(message: String) {
+    val s = session ?: return
+    if (!carConnected || message.isEmpty()) return
+    errorText = message
+    val position = s.controller.playbackState?.position ?: 0
+    s.setPlaybackState(playbackState(PlaybackStateCompat.STATE_ERROR, position, 0f, SystemClock.elapsedRealtime()))
+    main.removeCallbacks(endError)
+    main.postDelayed(endError, ERROR_SHOWN_MS)
+  }
+
+  private fun webPlayback(isPlaying: Boolean, positionMs: Long, buffering: Boolean) {
+    when (PsysonicRules.webReport(PsysonicCarPlayer.active, isPlaying)) {
+      PsysonicRules.WebReport.Ignore -> return
+      PsysonicRules.WebReport.StopCarPlayer -> PsysonicCarPlayer.stop()
+      PsysonicRules.WebReport.Accept -> {}
+    }
+    heldBackMetadata?.let(::setMetadata)
+    heldBackMetadata = null
+    setPlayback(isPlaying, positionMs, buffering)
+  }
 
   /** The TV's native radio: a station plays through the web view's audio element. */
   fun radioNative(on: Boolean) = setRadio(on)
+
+  /** The album `cover` belongs to. */
+  private var shownAlbum: String? = null
 
   private fun setMetadata(json: String) {
     val ctx = appContext ?: return
@@ -643,9 +901,13 @@ object PsysonicMedia {
     val album = o.optString("album").ifEmpty { null }
     val durationMs = (o.optDouble("durationSecs", 0.0) * 1000).toLong()
     // Only covers from the app's own cache: remote cover URLs carry the server login.
-    cover = o.optString("coverPath").ifEmpty { null }?.let { path ->
-      runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+    val coverPath = o.optString("coverPath")
+    if (!PsysonicRules.keepCover(coverPath, album, shownAlbum)) {
+      cover = coverPath.ifEmpty { null }?.let { path ->
+        runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+      }
     }
+    shownAlbum = album
     val meta = MediaMetadataCompat.Builder()
       .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
       .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
@@ -656,12 +918,17 @@ object PsysonicMedia {
     if (playing || PsysonicMediaService.running) PsysonicMediaService.refresh(ctx)
   }
 
-  private fun setPlayback(isPlaying: Boolean, positionMs: Long) {
+  private fun setPlayback(isPlaying: Boolean, positionMs: Long, buffering: Boolean = false) {
     val ctx = appContext ?: return
     val s = ensureSession(ctx)
-    val state = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+    val state = when (PsysonicRules.sound(wanted = isPlaying, heard = !buffering)) {
+      PsysonicRules.Sound.Playing -> PlaybackStateCompat.STATE_PLAYING
+      PsysonicRules.Sound.Buffering -> PlaybackStateCompat.STATE_BUFFERING
+      PsysonicRules.Sound.Paused -> PlaybackStateCompat.STATE_PAUSED
+    }
+    val speed = if (state == PlaybackStateCompat.STATE_PLAYING) 1f else 0f
     s.setPlaybackState(
-      playbackState(state, positionMs.coerceAtLeast(0), if (isPlaying) 1f else 0f, SystemClock.elapsedRealtime()),
+      playbackState(state, positionMs.coerceAtLeast(0), speed, SystemClock.elapsedRealtime()),
     )
     if (isPlaying == playing && PsysonicMediaService.running) return
     playing = isPlaying
@@ -883,12 +1150,18 @@ object PsysonicMedia {
   private object JsBridge {
     @JavascriptInterface
     fun setMetadata(json: String) {
-      main.post { runCatching { PsysonicMedia.setMetadata(json) } }
+      main.post { runCatching { PsysonicMedia.webMetadata(json) } }
     }
 
     @JavascriptInterface
-    fun setPlayback(isPlaying: Boolean, positionSecs: Double) {
-      main.post { runCatching { PsysonicMedia.setPlayback(isPlaying, (positionSecs * 1000).toLong()) } }
+    fun setPlayback(isPlaying: Boolean, positionSecs: Double, buffering: Boolean) {
+      main.post { runCatching { PsysonicMedia.webPlayback(isPlaying, (positionSecs * 1000).toLong(), buffering) } }
+    }
+
+    /** A song that cannot be played; `message` is shown in the car. */
+    @JavascriptInterface
+    fun setPlaybackError(message: String) {
+      main.post { runCatching { PsysonicMedia.showError(message) } }
     }
 
     @JavascriptInterface
@@ -943,6 +1216,29 @@ object PsysonicMedia {
     @JavascriptInterface
     fun saveCarResume(json: String) {
       appContext?.let { PsysonicCarSnapshot.saveResume(it, json) }
+    }
+
+    /** What the car's service reads the library and plays with (androidAutoAccess.ts). */
+    @JavascriptInterface
+    fun saveCarAccess(json: String) {
+      appContext?.let { PsysonicCarSnapshot.saveAccess(it, json) }
+    }
+
+    @JavascriptInterface
+    fun saveCarFiles(json: String) {
+      appContext?.let { PsysonicCarSnapshot.saveDownloads(it, json) }
+    }
+
+    /** Another login: the copy of the old one's lists goes (androidAutoCopy.ts). */
+    @JavascriptInterface
+    fun clearCarCopy() {
+      appContext?.let(PsysonicCarSnapshot::clear)
+    }
+
+    /** The app plays what it took over (`taken`), or it did not get it going. */
+    @JavascriptInterface
+    fun finishCarHandover(taken: Boolean) {
+      main.post { runCatching { PsysonicCarPlayer.finishHandover(taken) } }
     }
 
     /** The app is up: it takes the car player's queue (`PsysonicCarPlayer.handover`), or ''. */

@@ -89,7 +89,7 @@ import {
 } from '@/features/mobileShell/shell';
 import { useConnectionStatus } from '@/lib/hooks/useConnectionStatus';
 import { useIdlePlayQueuePull } from '@/app/hooks/useIdlePlayQueuePull';
-import { useHubConnection } from '@/features/hub';
+import { useHubConnection, useHubStatsSync } from '@/features/hub';
 import { useShareBootstrap } from '@/features/share';
 import { DiscordBanner, useAccumulatedUsage } from '@/features/discordBanner';
 import { useAuthStore } from '../store/authStore';
@@ -147,6 +147,7 @@ export function AppShell() {
   const { status: connStatus, isRetrying: connRetrying, retry: connRetry, isLan, serverName } = useConnectionStatus();
   useIdlePlayQueuePull(connStatus);
   useHubConnection();
+  useHubStatsSync();
   const navigate = useNavigate();
   const location = useLocation();
   const prevPathnameRef = useRef(location.pathname);

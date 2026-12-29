@@ -123,7 +123,10 @@ pub(crate) fn retry_activation(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        for pause_s in [0u64, 1, 2, 4, 8, 15] {
+        // For as long as music is wanted: the session is refused until the other app lets go of
+        // it (a long call, the assistant), and giving up left the car silent for the whole drive.
+        let pauses = [0u64, 1, 2, 4, 8].into_iter().chain(std::iter::repeat(15));
+        for pause_s in pauses {
             if pause_s > 0 {
                 tokio::time::sleep(std::time::Duration::from_secs(pause_s)).await;
             }

@@ -223,6 +223,8 @@ pub(crate) fn listen(app: &AppHandle) {
     let page_loads = tauri::plugin::Builder::<tauri::Wry, ()>::new("psysonic-siri-page")
         .on_page_load(|_webview, payload| {
             if payload.event() == PageLoadEvent::Started {
+                // Seen in a log in the middle of a drive: iOS ended the web process.
+                crate::app_eprintln!("[web] page starts loading");
                 WEB_READY.store(false, Ordering::SeqCst);
             }
         })

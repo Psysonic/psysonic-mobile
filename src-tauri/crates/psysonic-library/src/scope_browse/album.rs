@@ -137,6 +137,23 @@ fn parse_cursor(
     Ok(Some(parsed))
 }
 
+/// A cursor at the first album whose name starts with `name` or comes after it, for browsing
+/// by letter. Sorted by name; the scopes are the ones of the request it goes with.
+pub fn album_name_cursor(scopes: &[LibraryScopePair], name: &str) -> String {
+    let start = AlbumCursorPosition {
+        name: name.to_string(),
+        artist: String::new(),
+        year: 0,
+        album_id: String::new(),
+    };
+    serde_json::to_string(&AlbumCursor {
+        scope_key: scope_key(scopes),
+        sort: AlbumSort::Name,
+        positions: vec![Some(start); scopes.len()],
+    })
+    .expect("scope browse cursor serializes")
+}
+
 fn cursor_position(candidate: &AlbumCandidate) -> AlbumCursorPosition {
     AlbumCursorPosition {
         name: candidate.name.clone(),

@@ -3,8 +3,9 @@
 //
 // Android Auto: the car browses Psysonic through this service and plays through the
 // MediaSession in PsysonicMedia (now playing, buttons, voice search). The lists are the
-// same the CarPlay screen shows; the web view builds them (`mobileShell/car/carplayContent`,
-// asked through `mobileShell/android/androidAuto.ts`).
+// same the CarPlay screen shows. The library's come from the index through the Rust core
+// (`src-tauri/src/car_library`), whether the app is open or not, the others from the web view
+// (`mobileShell/car/carplayContent`, asked through `mobileShell/android/androidAuto.ts`).
 package dev.psysonic.player
 
 import android.os.Bundle
@@ -74,7 +75,8 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
 
   override fun onDestroy() {
     if (current === this) current = null
-    if (carBrowsing) PsysonicMedia.onCarConnected(false)
+    if (carBrowsing) PsysonicMedia.onCarBrowsing(applicationContext, false)
+    PsysonicMedia.closeCarLibrary(applicationContext)
     super.onDestroy()
   }
 
@@ -88,7 +90,7 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
     if (!trusted(clientPackageName, clientUid)) return BrowserRoot(EMPTY_ROOT, null)
     if (!recent && clientPackageName in CAR_CLIENTS && !carBrowsing) {
       carBrowsing = true
-      PsysonicMedia.onCarConnected(true)
+      PsysonicMedia.onCarBrowsing(applicationContext, true)
     }
     return BrowserRoot(ROOT, Bundle().apply {
       putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
@@ -120,30 +122,14 @@ class PsysonicAutoService : MediaBrowserServiceCompat() {
       result.sendResult(mutableListOf())
       return
     }
-    if (!PsysonicMedia.webReady()) {
-      // Started by the car with no Psysonic open on the phone: there is no web view yet to
-      // build the lists. Without a copy (an app that never ran this far), the tabs come from
-      // the last run, so the car keeps real tabs; their content says to open the app instead
-      // of showing an empty screen.
-      waiting += parentId
-      // The copy the app left (androidAutoSnapshot.ts): its lists, played by PsysonicCarPlayer.
-      // Their covers are decoded off the main thread (`carItemsAsync`).
-      val snapshot = PsysonicCarSnapshot.list(this, parentId)
-      val json = snapshot ?: if (parentId == ROOT) PsysonicMedia.cachedCarTabsJson() else null
-      if (json == null) {
-        result.sendResult(mutableListOf(openOnPhoneItem()))
-        return
-      }
-      result.detach()
-      PsysonicMedia.carItemsAsync(json) { items ->
-        // The copy's lists as they are; cached tabs only when there are some.
-        val rows = if (snapshot != null || items.isNotEmpty()) items else listOf(openOnPhoneItem())
-        result.sendResult(rows.toMutableList())
-      }
-      return
-    }
     result.detach()
-    PsysonicMedia.requestCarList(parentId) { items -> result.sendResult(items.toMutableList()) }
+    // With Psysonic closed there is no web view: the lists come from the library index
+    // (PsysonicCarLibrary), and only what that lacks from the copy the app left
+    // (androidAutoSnapshot.ts). Without either, a row says to open the app.
+    PsysonicMedia.carList(applicationContext, parentId) { items, standIn ->
+      if (standIn) waiting += parentId
+      result.sendResult((items ?: listOf(openOnPhoneItem())).toMutableList())
+    }
   }
 
   private fun openOnPhoneItem(): MediaItem {

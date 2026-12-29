@@ -26,8 +26,28 @@ object TvPlayer {
     val duration: Double = 0.0,
     val buffering: Boolean = false,
     val error: String? = null,
+    /** The song was sent to the engine and has not sounded yet. */
+    val starting: Boolean = false,
   ) {
     val current: TvSong? get() = queue.getOrNull(index)
+
+    /** The listener wants music: it plays, or its song is on its way. */
+    val wanted: Boolean get() = playing || starting
+
+    /** Music is wanted, but its data is not there: before the first sound or in the middle. */
+    val waiting: Boolean get() = starting || (playing && buffering)
+
+    fun loading(index: Int, position: Double, duration: Double) =
+      copy(index = index, position = position, duration = duration, buffering = true, error = null, starting = true)
+
+    fun sounding(duration: Double) =
+      copy(playing = true, error = null, duration = if (duration > 0) duration else this.duration, starting = false)
+
+    fun progressed(position: Double, duration: Double, waiting: Boolean) =
+      copy(position = position, duration = if (duration > 0) duration else this.duration, buffering = waiting)
+
+    /** Paused before the first sound, failed or taken away: nothing is on its way any more. */
+    fun held(error: String? = null) = copy(playing = false, buffering = false, error = error, starting = false)
   }
 
   /**
@@ -122,6 +142,9 @@ object TvPlayer {
     )
   }
 
+  /** Counts the starts: a song that a newer one replaced while it loaded must not sound. */
+  @Volatile private var starts = 0
+
   /** Gapless: the queue index handed to the engine to follow the playing song, or -1. */
   @Volatile private var chained = -1
 
@@ -151,20 +174,14 @@ object TvPlayer {
         // Paused while it loaded: the engine started it anyway, so it pauses here.
         heldPaused = true
         scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
-        _state.update { it.copy(playing = false, buffering = false, error = null) }
+        _state.update { it.held() }
       } else _state.update { s ->
         failuresInRow = 0
-        val d = e.optDouble("payload", 0.0)
-        s.copy(playing = true, error = null, duration = if (d > 0) d else s.duration)
+        s.sounding(e.optDouble("payload", 0.0))
       }
       "audio:progress" -> e.optJSONObject("payload")?.let { p ->
         _state.update { s ->
-          val d = p.optDouble("duration", 0.0)
-          s.copy(
-            position = p.optDouble("current_time", s.position),
-            duration = if (d > 0) d else s.duration,
-            buffering = p.optBoolean("buffering", false),
-          )
+          s.progressed(p.optDouble("current_time", s.position), p.optDouble("duration", 0.0), p.optBoolean("buffering", false))
         }
         _state.value.let { s ->
           if (!s.buffering) reportPlayed(s, playCount.progress(s.position, s.duration, audio.countAt))
@@ -222,7 +239,7 @@ object TvPlayer {
     val song = s.current
     val at = server
     if (song != null && at != null) TvHotCache.drop(at.forItem(song.serverId), song)
-    _state.update { it.copy(playing = false, buffering = false, error = detail ?: "") }
+    _state.update { it.held(error = detail ?: "") }
     val step = TvRules.afterFailure(failuresInRow, hasNext = s.index + 1 < s.queue.size)
     android.util.Log.w("PsysonicTv", "song ${s.index + 1}/${s.queue.size} failed ($failuresInRow in a row): $step")
     skipJob?.cancel()
@@ -467,7 +484,7 @@ object TvPlayer {
     triggered = -1
     preloaded = -1
     setSuppress(false)
-    _state.update { it.copy(index = index, position = startSecs, duration = song.duration, buffering = true, error = null) }
+    _state.update { it.loading(index, startSecs, song.duration) }
     countFrom(index, startSecs)
     val args = withAnalysis(withGain(JSONObject(), index), index)
       .put("url", TvHotCache.urlFor(server.forItem(song.serverId), song))
@@ -479,9 +496,22 @@ object TvPlayer {
       if (blend.startSecs > 0.05) args.put("startSecs", blend.startSecs)
       if (blend.drive) args.put("overlapSecs", blend.overlap).put("outgoingFadeSecs", blend.outgoingFade)
     }
+    val start = ++starts
+    val fromTheMiddle = startSecs > 0.05 && blend == null
     scope.launch {
-      runCatching { TvCore.call("play", args) }
-        .onFailure { err -> if (_state.value.index == index) onFailure(err.message) }
+      runCatching {
+        if (!fromTheMiddle) {
+          TvCore.call("play", args)
+        } else {
+          val held = JSONObject(args.toString()).put("holdAtStart", true)
+          tvResumeAt(
+            isCurrent = { starts == start && !heldStart },
+            load = { TvCore.call("play", held) },
+            resume = { TvCore.call("resume") },
+            plain = { TvCore.call("play", args) },
+          )
+        }
+      }.onFailure { err -> if (_state.value.index == index) onFailure(err.message) }
     }
     writeResumePoint()
     syncSoon()
@@ -656,7 +686,7 @@ object TvPlayer {
     // A queue taken from the server, or a song that failed: the engine has nothing to
     // resume, so the song starts anew at its position.
     carryOut(
-      TvRules.toggle(s.playing, needsStart = prepared || failed, starting = s.buffering && !failed && !prepared, held = heldStart),
+      TvRules.toggle(s.playing, needsStart = prepared || failed, starting = s.starting, held = heldStart),
       s,
     )
   }
@@ -664,9 +694,8 @@ object TvPlayer {
   fun play() {
     val s = _state.value
     if (s.current == null) return
-    val starting = s.buffering && !failed && !prepared
-    val action = TvRules.play(s.playing, needsStart = prepared || failed, starting = starting, held = heldStart)
-    android.util.Log.i("PsysonicTv", "play: playing=${s.playing} starting=$starting held=$heldStart -> ${action ?: "nothing"}")
+    val action = TvRules.play(s.playing, needsStart = prepared || failed, starting = s.starting, held = heldStart)
+    android.util.Log.i("PsysonicTv", "play: playing=${s.playing} starting=${s.starting} held=$heldStart -> ${action ?: "nothing"}")
     action?.let { carryOut(it, s) }
   }
 
@@ -679,7 +708,7 @@ object TvPlayer {
       TvRules.Toggle.Hold -> {
         heldStart = true
         heldPaused = false
-        _state.update { it.copy(playing = false) }
+        _state.update { it.held() }
         scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
         writeResumePoint()
         syncSoon()
@@ -688,16 +717,18 @@ object TvPlayer {
       TvRules.Toggle.Release -> {
         heldStart = false
         beforePlay?.invoke()
-        // Paused once it came: resume it. Still loading: the start goes on by itself.
-        if (heldPaused) {
-          heldPaused = false
-          scope.launch {
-            tvAttempt { TvCore.call("resume", JSONObject()) }
-              .onSuccess { _state.update { it.copy(playing = true) } }
-              .onFailure { if (_state.value.index == s.index) playAt(s.index, startSecs = _state.value.position) }
-          }
-        } else {
-          scope.launch { tvAttempt { TvCore.call("resume", JSONObject()) } }
+        // Paused once it came: resume it. Otherwise the pause made the engine give the song
+        // up, so it starts anew.
+        val resumable = TvRules.release(loaded = heldPaused) == TvRules.Toggle.Resume
+        heldPaused = false
+        if (!resumable) {
+          playAt(s.index, startSecs = s.position)
+          return
+        }
+        scope.launch {
+          tvAttempt { TvCore.call("resume", JSONObject()) }
+            .onSuccess { _state.update { it.copy(playing = true) } }
+            .onFailure { if (_state.value.index == s.index) playAt(s.index, startSecs = _state.value.position) }
         }
         syncSoon()
         return
@@ -734,6 +765,7 @@ object TvPlayer {
     chained = -1
     plan = null
     playCount.clear()
+    starts++
     _state.value = State()
     scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
     android.util.Log.i("PsysonicTv", "queue stopped")
@@ -749,7 +781,7 @@ object TvPlayer {
   fun pause() {
     val s = _state.value
     if (heldStart) return
-    if (s.playing || (s.buffering && s.current != null && !failed && !prepared)) toggle()
+    if (s.wanted && s.current != null) toggle()
   }
 
   /** Jumps [seconds] forward (or back when negative) within the song. */

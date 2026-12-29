@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/util/platform', async importOriginal => ({ ...(await importOriginal<object>()), IS_ANDROID: true }));
 vi.mock('@/features/mobileShell/car/carplayContent', () => ({
   carPlayPlay: vi.fn(),
+  carRetryNode: (node: string) => `retry|${encodeURIComponent(node)}`,
   watchCarSongTabs: () => () => {},
   carPlayCommand: mocks.carPlayCommand,
   carPlayState: () => mocks.state,
@@ -45,6 +46,17 @@ describe('carListJson', () => {
     expect(sections[1].items).toEqual([
       { node: 'album|srv|al1', title: 'Record', subtitle: 'Band', browse: true, image: '/c/al1.jpg' },
       expect.objectContaining({ node: 'feed|recentlyPlayed', browse: true }),
+    ]);
+  });
+});
+
+describe('carListJson without an answer', () => {
+  it('sends a row with the reason that tries again when tapped, marked so a saved copy can go first', async () => {
+    vi.mocked(carPlayList).mockResolvedValueOnce({ sections: [], failed: true, emptyText: 'Server unreachable' });
+    const json = JSON.parse(await carListJson('feed|newest'));
+    expect(json.failed).toBe(true);
+    expect(json.sections[0].items).toEqual([
+      expect.objectContaining({ node: 'retry|feed%7Cnewest', title: 'Server unreachable', browse: false }),
     ]);
   });
 });

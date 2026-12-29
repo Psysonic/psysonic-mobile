@@ -14,21 +14,32 @@ vi.mock('@/features/playback', async importOriginal => ({
   playbackCacheKeyForTrack: () => 'srv',
 }));
 
+import { getIsAudioPaused, setIsAudioPaused } from '@/features/playback/store/engineState';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { makeTrack } from '@/test/helpers/factories';
 import { resetAllStores } from '@/test/helpers/storeReset';
-import { applyCarHandover } from './androidAutoSnapshot';
+import { applyCarHandover } from './androidAutoHandover';
 
 const tracks = [makeTrack({ id: 't1', serverId: 'srv' }), makeTrack({ id: 't2', serverId: 'srv' })];
 
 describe('applyCarHandover', () => {
   let playTrack: ReturnType<typeof vi.fn>;
+  let at: object;
+  const resume = vi.fn(() => {
+    const state = usePlayerStore.getState();
+    at = {
+      id: state.currentTrack?.id, index: state.queueIndex, seconds: state.currentTime,
+      enginePaused: getIsAudioPaused(),
+    };
+  });
 
   beforeEach(() => {
     resetAllStores();
     vi.clearAllMocks();
     playTrack = vi.fn();
-    usePlayerStore.setState({ playTrack, isPlaying: false } as never);
+    usePlayerStore.setState({ playTrack, resume, isPlaying: false } as never);
+    // What the app restored at its start still sits paused in the engine.
+    setIsAudioPaused(true);
   });
 
   it('loads a queue paused in the car paused at its spot, without playing it', () => {
@@ -50,10 +61,10 @@ describe('applyCarHandover', () => {
   it('starts a queue playing in the car at its spot', () => {
     applyCarHandover({ tracks, index: 0, positionSecs: 42, playing: true, played: [] });
 
-    expect(playback.setSeekFallbackVisualTarget).toHaveBeenCalledWith(
-      expect.objectContaining({ trackId: 't1', seconds: 42 }),
-    );
-    expect(playTrack).toHaveBeenCalledWith(tracks[0], tracks, true, false, 0);
+    // A stream that only just opened cannot be moved in: the song started over.
+    expect(playTrack).not.toHaveBeenCalled();
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(at).toEqual({ id: 't1', index: 0, seconds: 42, enginePaused: false });
     expect(playback.preparePausedRestoreOnStartup).not.toHaveBeenCalled();
   });
 

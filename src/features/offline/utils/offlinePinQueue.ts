@@ -6,11 +6,13 @@ import {
   registerMeteredRedispatch,
   waitingForWifiPinCount,
 } from '@/features/offline/utils/meteredDownloadGate';
+import { resolveIndexKey } from '@/lib/server/serverIndexKey';
 import {
   cancelledDownloads,
   getOfflineDownloadCancellationVersion,
   markOfflineDownloadCancelled,
   useOfflineJobStore,
+  type FailedOfflinePin,
   type OfflinePinQueueEntry,
 } from '@/features/offline/store/offlineJobStore';
 
@@ -31,7 +33,7 @@ export interface OfflinePinTask {
   artistProgressGroupId?: string;
 }
 
-export type OfflinePinResult = 'completed' | 'cancelled';
+export type OfflinePinResult = 'completed' | 'cancelled' | 'failed';
 
 type OfflinePinExecutor = (
   task: OfflinePinTask,
@@ -46,6 +48,7 @@ interface QueuedPinTask {
 }
 
 const pinTasks = new Map<string, QueuedPinTask>();
+const failedPinTasks = new Map<string, OfflinePinTask>();
 const activePinGenerations = new Map<string, number>();
 const retiringCancellationVersions = new Map<string, number>();
 const MAX_ACTIVE_PIN_EXECUTORS = 2;
@@ -59,6 +62,8 @@ export function registerOfflinePinExecutor(fn: OfflinePinExecutor): void {
 
 export function clearOfflinePinTasks(): void {
   pinTasks.clear();
+  failedPinTasks.clear();
+  useOfflineJobStore.setState({ failedPins: [] });
 }
 
 export function cancelAllOfflinePins(): void {
@@ -80,6 +85,21 @@ function pinKey(albumId: string, serverId?: string): string {
   return serverId ? `${serverId}:${albumId}` : albumId;
 }
 
+function failedPinKey(pin: Pick<OfflinePinQueueEntry, 'albumId' | 'serverId' | 'pinKind'>): string {
+  return JSON.stringify([resolveIndexKey(pin.serverId ?? ''), pin.pinKind, pin.albumId]);
+}
+
+export function dismissFailedOfflinePin(pin: FailedOfflinePin): void {
+  const key = failedPinKey(pin);
+  failedPinTasks.delete(key);
+  useOfflineJobStore.setState(state => ({ failedPins: state.failedPins.filter(entry => failedPinKey(entry) !== key) }));
+}
+
+export function retryFailedOfflinePin(pin: FailedOfflinePin): void {
+  const task = failedPinTasks.get(failedPinKey(pin));
+  if (task) enqueueOfflinePin({ ...task, artistProgressGroupId: undefined });
+}
+
 function pinGenerationKey(taskKey: string, generation: number): string {
   return `${taskKey}:${generation}`;
 }
@@ -90,6 +110,11 @@ export function removeOfflinePinTask(
   pinKind?: OfflinePinKind,
 ): void {
   const taskKey = pinKey(albumId, serverId);
+  if (pinKind) {
+    const key = failedPinKey({ albumId, serverId, pinKind });
+    const failed = useOfflineJobStore.getState().failedPins.find(pin => failedPinKey(pin) === key);
+    if (failed) dismissFailedOfflinePin(failed);
+  }
   const queuedTask = pinTasks.get(taskKey);
   if (pinKind && queuedTask?.task.type !== pinKind) return;
   pinTasks.delete(taskKey);
@@ -143,6 +168,13 @@ function isPinAlreadyScheduled(albumId: string, serverId: string): boolean {
  * entry. Album executors may overlap; the shared track limiter owns transfer concurrency.
  */
 export function enqueueOfflinePin(task: OfflinePinTask): boolean {
+  const store = useOfflineJobStore.getState();
+  const identity = failedPinKey({ albumId: task.albumId, serverId: task.serverId, pinKind: task.type });
+  // A profile UUID and its index key can refer to the same pin. Keep the
+  // existing raw key for cancellation, but do not admit an alias in parallel.
+  if (store.pinQueue.some(pin => pin.serverId !== task.serverId && failedPinKey(pin) === identity)) {
+    return false;
+  }
   const taskKey = pinKey(task.albumId, task.serverId);
   const activeGeneration = activePinGenerations.get(taskKey);
   if (activeGeneration !== undefined && cancelledDownloads.has(taskKey)) {
@@ -160,7 +192,6 @@ export function enqueueOfflinePin(task: OfflinePinTask): boolean {
     cancelledDownloads.delete(task.albumId);
   }
 
-  const store = useOfflineJobStore.getState();
   const existing = store.pinQueue.find(
     p => p.albumId === task.albumId && (!p.serverId || p.serverId === task.serverId),
   );
@@ -202,6 +233,7 @@ export function enqueueOfflinePin(task: OfflinePinTask): boolean {
     cancellationVersion: getOfflineDownloadCancellationVersion(taskKey),
   });
 
+  const coverArt = task.coverArt ?? task.songs.find(song => song.coverArt)?.coverArt;
   if (existing?.status === 'queued') {
     useOfflineJobStore.setState(state => ({
       pinQueue: state.pinQueue.map(entry => (
@@ -209,6 +241,7 @@ export function enqueueOfflinePin(task: OfflinePinTask): boolean {
           ? {
             ...entry,
             albumName: task.albumName,
+            coverArt,
             pinKind: task.type,
             serverId: task.serverId,
           }
@@ -225,13 +258,17 @@ export function enqueueOfflinePin(task: OfflinePinTask): boolean {
   const entry: OfflinePinQueueEntry = {
     albumId: task.albumId,
     albumName: task.albumName,
+    coverArt,
     pinKind: task.type,
     status: 'queued',
     queuedAt: Date.now(),
     serverId: task.serverId,
   };
+  const failureKey = failedPinKey(entry);
+  failedPinTasks.delete(failureKey);
   useOfflineJobStore.setState(state => ({
     pinQueue: [...state.pinQueue, entry],
+    failedPins: state.failedPins.filter(pin => failedPinKey(pin) !== failureKey),
   }));
   scheduleOfflinePinQueue();
   return true;
@@ -257,7 +294,7 @@ async function executeOfflinePin(
       cancellationVersion,
     )) ?? 'completed';
   } catch {
-    /* per-track errors are recorded on jobs; continue queue */
+    result = 'failed';
   } finally {
     const retiringGenerationKey = pinGenerationKey(nextKey, generation);
     const retiringCancellationVersion = retiringCancellationVersions.get(retiringGenerationKey);
@@ -274,7 +311,11 @@ async function executeOfflinePin(
           store.dropBulkProgressPending(task.artistProgressGroupId);
         }
       }
-      store.removePinFromQueue(next.albumId, next.serverId);
+      if (result === 'failed' && getOfflineDownloadCancellationVersion(nextKey) === cancellationVersion) {
+        rememberFailedPin(next, task);
+      } else {
+        store.removePinFromQueue(next.albumId, next.serverId);
+      }
       pinTasks.delete(nextKey);
       cancelledDownloads.delete(nextKey);
     } else {
@@ -296,6 +337,30 @@ async function executeOfflinePin(
     }
     dispatchOfflinePinQueue();
   }
+}
+
+function rememberFailedPin(next: OfflinePinQueueEntry, task: OfflinePinTask): void {
+  const key = failedPinKey(next);
+  failedPinTasks.set(key, task);
+  useOfflineJobStore.setState(state => {
+    const sameTransfer = (pin: OfflinePinQueueEntry) => (
+      pin.albumId === next.albumId && pin.pinKind === next.pinKind && pin.serverId === next.serverId
+    );
+    const latest = state.pinQueue.find(sameTransfer) ?? next;
+    const { downloadId, trackProgress, ...meta } = latest;
+    const finished = downloadId ? new Set(state.jobs.filter(job => (
+      job.downloadId === downloadId && job.status === 'done'
+    )).map(job => job.trackId)).size : 0;
+    const failed: FailedOfflinePin = {
+      ...meta,
+      status: 'failed',
+      trackProgress: trackProgress && { total: trackProgress.total, alreadyDownloaded: trackProgress.alreadyDownloaded + finished },
+    };
+    return {
+      pinQueue: state.pinQueue.filter(pin => !sameTransfer(pin)),
+      failedPins: [...state.failedPins.filter(pin => failedPinKey(pin) !== key), failed],
+    };
+  });
 }
 
 function dispatchOfflinePinQueue(): void {

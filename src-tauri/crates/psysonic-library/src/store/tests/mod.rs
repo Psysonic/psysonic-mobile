@@ -31,5 +31,6 @@ mod connections;
 mod migration_runner;
 mod migration_schema;
 mod native_display_suffix;
+mod read_only;
 mod reconciles;
 mod schema;
