@@ -252,6 +252,7 @@ pub(crate) async fn track_download_task(
             let mut offset = known as usize;
             if offset < chunk.len() {
                 reconnects = 0;
+                retry.music_came_in();
             }
             while offset < chunk.len() {
                 if gen_arc.load(Ordering::SeqCst) != gen {

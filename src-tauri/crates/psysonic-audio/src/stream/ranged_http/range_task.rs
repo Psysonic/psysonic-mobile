@@ -115,7 +115,7 @@ where
                 }
             }
         };
-        if retry.is_passing_failure(response.status()) && reconnects < retry.max_reconnects() {
+        if reconnects < retry.max_reconnects() && retry.waits_out(response.status()) {
             crate::app_eprintln!("[audio] ranged HTTP {}, trying again", response.status());
             tokio::time::sleep(retry.wait_before(reconnects)).await;
             reconnects += 1;
@@ -199,6 +199,7 @@ where
                 }
             };
             reconnects = 0;
+            retry.music_came_in();
             let writable = total_size.saturating_sub(downloaded);
             if writable == 0 {
                 break;

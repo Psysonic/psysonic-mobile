@@ -464,15 +464,72 @@ async fn a_phone_outlasts_a_server_that_is_away_for_a_while() {
     assert!(intact);
 }
 
+/// Drops the first `silent` connections without an answer, then sends the rest of the body.
+async fn server_after_a_dead_spot(silent: usize, body: Vec<u8>, split: usize) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        for _ in 0..silent {
+            drop(listener.accept().await.unwrap());
+        }
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 1024];
+        let _ = socket.read(&mut request).await;
+        let head = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\n\r\n",
+            body.len() - split,
+            split,
+            body.len() - 1,
+            body.len()
+        );
+        let _ = socket.write_all(head.as_bytes()).await;
+        let _ = socket.write_all(&body[split..]).await;
+        let _ = socket.flush().await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+    format!("http://{addr}/track")
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_song_that_broke_off_waits_as_long_as_the_dead_spot_lasts() {
-    let (_, outcome, intact) = run_broken_download_with(12, 8192, |urls| {
-        StreamRetry::patient(urls, vec![Duration::from_millis(5); 2])
-            .then_every(Duration::from_millis(5))
-    })
+    let body: Vec<u8> = (0u8..200).cycle().take(8192).collect();
+    let home = breaking_server(body.len(), body[..3000].to_vec()).await;
+    let away = server_after_a_dead_spot(12, body.clone(), 3000).await;
+    let client = reqwest::Client::new();
+    let initial = client.get(&home).send().await.unwrap();
+    let (buf, dl, gen_arc) = loop_state(body.len());
+    let retry = StreamRetry::patient(vec![home, away], vec![Duration::from_millis(5); 2])
+        .then_every(Duration::from_millis(5));
+    let (_, outcome) = ranged_http_download_loop_with(
+        client,
+        retry,
+        initial,
+        &buf,
+        &dl,
+        1,
+        &gen_arc,
+        &PlaybackHttpHeaders::default(),
+        |_, _| {},
+        None,
+        None,
+    )
     .await;
     assert_eq!(outcome, RangedHttpLoopOutcome::Completed);
-    assert!(intact);
+    assert!(*buf.lock().unwrap() == body);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_song_the_server_no_longer_serves_is_given_up() {
+    let download = run_broken_download_with(usize::MAX, 8192, |urls| {
+        StreamRetry::patient(urls, vec![Duration::from_millis(5); 2])
+            .then_every(Duration::from_millis(5))
+    });
+    let (downloaded, outcome, _) = tokio::time::timeout(Duration::from_secs(20), download)
+        .await
+        .expect("asked without an end");
+    assert_eq!(outcome, RangedHttpLoopOutcome::Aborted);
+    assert_eq!(downloaded, 3000);
 }
 
 #[tokio::test(flavor = "multi_thread")]

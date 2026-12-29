@@ -25,6 +25,8 @@ pub(crate) struct StreamRetry {
     waits: Vec<Duration>,
     /// Set: goes on asking at this pace after `waits`, until the song is no longer wanted.
     then_every: Option<Duration>,
+    /// Server errors in answer since music last came in.
+    refusals: usize,
     /// Phone behaviour: also waits after a broken body, tries the other address, and takes a
     /// server error for a passing one.
     pub(crate) patient: bool,
@@ -50,6 +52,7 @@ impl StreamRetry {
             current: 0,
             waits: vec![Duration::from_millis(200); TRACK_STREAM_MAX_RECONNECTS as usize],
             then_every: None,
+            refusals: 0,
             patient: false,
         }
     }
@@ -60,6 +63,7 @@ impl StreamRetry {
             current: 0,
             waits,
             then_every: None,
+            refusals: 0,
             patient: true,
         }
     }
@@ -104,9 +108,21 @@ impl StreamRetry {
         self.current = (self.current + 1) % self.urls.len();
     }
 
-    /// The answer is a passing failure (a proxy whose server is still away).
-    pub(super) fn is_passing_failure(&self, status: StatusCode) -> bool {
-        self.patient && status.is_server_error()
+    /// Whether to ask again after this answer: a server error may pass (a proxy whose server is
+    /// still away). One that stays may be about this one song, so it gets as many attempts as
+    /// there are `waits`; only silence is worth waiting for without an end. Counted on its own,
+    /// or the first error after a long dead spot would end the song.
+    pub(super) fn waits_out(&mut self, status: StatusCode) -> bool {
+        if !self.patient || !status.is_server_error() {
+            return false;
+        }
+        self.refusals += 1;
+        self.refusals <= self.waits.len()
+    }
+
+    /// Music came in: the server serves this song.
+    pub(crate) fn music_came_in(&mut self) {
+        self.refusals = 0;
     }
 
     /// Another address must serve the very same file, or the rest would not fit.
@@ -139,16 +155,11 @@ pub(crate) async fn open_stream(
             .apply(retry.url(), client.get(retry.url()))
             .send()
             .await;
-        // An answer that stays an error may be about this one song: only silence is worth waiting
-        // for without an end.
-        let (passing, attempts) = match &answer {
-            Ok(response) => (
-                retry.is_passing_failure(response.status()),
-                retry.waits.len() as u32,
-            ),
-            Err(_) => (retry.patient, retry.max_reconnects()),
+        let passing = match &answer {
+            Ok(response) => retry.waits_out(response.status()),
+            Err(_) => retry.patient,
         };
-        if !passing || attempt >= attempts {
+        if !passing || attempt >= retry.max_reconnects() {
             return answer.map(Some);
         }
         if !wanted() {
@@ -211,7 +222,7 @@ pub(crate) async fn resume_stream(
                     already_had: downloaded,
                 })
             }
-            status if retry.is_passing_failure(status) => continue,
+            status if retry.waits_out(status) => continue,
             status => {
                 crate::app_eprintln!("[audio] streaming reconnect returned {status}, stopping");
                 return None;

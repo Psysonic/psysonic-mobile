@@ -156,7 +156,7 @@ async fn a_song_the_server_cannot_serve_is_given_up() {
 #[tokio::test]
 async fn a_converted_stream_carries_on_behind_what_was_played() {
     let home = server(2).await;
-    let mut retry = StreamRetry::patient(vec![format!("{}/track", home.uri())], waits(1))
+    let mut retry = StreamRetry::patient(vec![format!("{}/track", home.uri())], waits(2))
         .then_every(Duration::from_millis(1));
     let mut reconnects = 0;
     let resumed = resume_stream(
@@ -171,6 +171,29 @@ async fn a_converted_stream_carries_on_behind_what_was_played() {
     .unwrap();
     assert_eq!(resumed.already_had, 3);
     assert_eq!(reconnects, 3);
+}
+
+#[tokio::test]
+async fn a_converted_stream_the_server_no_longer_serves_is_given_up() {
+    let home = server(100).await;
+    let mut retry = StreamRetry::patient(vec![format!("{}/track", home.uri())], waits(2))
+        .then_every(Duration::from_millis(1));
+    let mut reconnects = 0;
+    let resumed = tokio::time::timeout(
+        Duration::from_secs(5),
+        resume_stream(
+            &reqwest::Client::new(),
+            &mut retry,
+            &PlaybackHttpHeaders::default(),
+            3,
+            &mut reconnects,
+            || true,
+        ),
+    )
+    .await
+    .expect("asked without an end");
+    assert!(resumed.is_none());
+    assert_eq!(home.received_requests().await.unwrap().len(), 3);
 }
 
 #[test]
