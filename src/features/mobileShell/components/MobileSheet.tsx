@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
+import SheetCloseButton from '@/ui/SheetCloseButton';
 
 interface Props {
   /** Heading shown in the sheet header and used as the dialog name. */
@@ -47,7 +47,6 @@ function contentIsScrolled(target: EventTarget | null, body: HTMLElement): boole
  * shut (TestFlight 22.10.).
  */
 export default function MobileSheet({ title, hideTitle, onClose, className, children }: Props) {
-  const { t } = useTranslation();
   const [dragY, setDragY] = useState(0);
   const [closing, setClosing] = useState(false);
   /** The sheet's height when the drag began: the dimming lightens over it. */
@@ -190,9 +189,7 @@ export default function MobileSheet({ title, hideTitle, onClose, className, chil
           <span className="mobile-sheet__grabber" aria-hidden="true" />
           <div className="mobile-sheet__header-row">
             {hideTitle ? <span /> : <h2 className="mobile-sheet__title">{title}</h2>}
-            <button type="button" className="mobile-pill-btn" onClick={requestClose}>
-              {t('common.close')}
-            </button>
+            <SheetCloseButton onClick={requestClose} />
           </div>
         </div>
         <div ref={bodyRef} className="mobile-sheet__body">{children}</div>

@@ -14,6 +14,7 @@ import { radioCoverRef } from '@/cover/ref';
 import { useHubRemote, useViewPlaying, useViewTrack } from '@/features/hub';
 import MobileHubButton from './MobileHubButton';
 import { useMobileHubSetUp } from '@/features/mobileShell/hooks/useMobileHubSetUp';
+import { useNativePlayer } from '@/features/mobileShell/ios/nativeBars';
 
 function MiniProgress() {
   const progress = useSyncExternalStore(
@@ -31,7 +32,10 @@ function MiniProgress() {
 /** Upward finger travel on the mini player that opens the full player. */
 const SWIPE_OPEN_PX = 30;
 
-/** Floating mini player above the tab bar; tapping it or swiping it up opens the full player. */
+/**
+ * Floating mini player above the tab bar; tapping it or swiping it up opens the full player.
+ * From iOS 26 on a bar in the system's own glass takes its place on screen (`ios/nativeBars.ts`).
+ */
 export default function MobileMiniPlayer() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -56,16 +60,51 @@ export default function MobileMiniPlayer() {
   const receiverCover = useCastCover(s => s.contentId === cast.contentId ? s.url : undefined);
   const cover = (casting ? receiverCover : undefined) ?? currentTrack?.directCoverArtUrl ?? resolvedCover;
 
-  if (!currentTrack && !currentRadio && !casting) return null;
-
   const title = casting && cast.title ? cast.title : currentRadio ? currentRadio.name : currentTrack?.title ?? '';
   const subtitle = hubRemote
     ? t('player.hubPlayingOn', { name: hubRemote.device.name })
     : currentRadio ? t('sidebar.radio') : currentTrack?.artist ?? '';
+  const empty = !currentTrack && !currentRadio && !casting;
+  const showNext = !hubSetUp && !currentRadio && !guestFollowsHost;
+  const openPlayer = () => { navigate('/now-playing'); };
+  const toggle = () => { if (casting) castCommand('toggle'); else togglePlay(); };
+  const skip = () => { if (casting) castCommand('next'); else next(); };
+
+  const barRef = useRef<HTMLDivElement>(null);
+  const native = useNativePlayer(
+    empty ? null : {
+      title,
+      subtitle,
+      subtitleAccent: !!hubRemote,
+      playing: isPlaying,
+      radio: !!currentRadio,
+      openLabel: `${t('queue.touchNowPlaying')}: ${title}`,
+      toggleLabel: isPlaying ? t('player.pause') : t('common.play'),
+      extra: hubSetUp
+        ? {
+          kind: 'hub',
+          label: hubRemote ? t('player.hubPlayingOn', { name: hubRemote.device.name }) : t('player.hubPlayOnDevice'),
+          active: !!hubRemote,
+        }
+        : showNext ? { kind: 'next', label: t('player.next'), active: false } : null,
+    },
+    {
+      'player:open': openPlayer,
+      'player:toggle': toggle,
+      'player:next': skip,
+      // The button owns the sheet it opens.
+      'player:hub': () => { barRef.current?.querySelector<HTMLElement>('.mobile-miniplayer__hub')?.click(); },
+    },
+    barRef,
+  );
+
+  if (empty) return null;
 
   return (
     <div
+      ref={barRef}
       className="mobile-miniplayer mobile-glass"
+      aria-hidden={native || undefined}
       data-visualizer-overlay-exempt="shell"
       onTouchStart={e => {
         const touch = e.touches[0];
@@ -78,7 +117,7 @@ export default function MobileMiniPlayer() {
         const dy = touch.clientY - start.y;
         if (dy < -SWIPE_OPEN_PX && Math.abs(dy) > Math.abs(touch.clientX - start.x)) {
           swipeStartRef.current = null;
-          navigate('/now-playing');
+          openPlayer();
         }
       }}
       onTouchEnd={() => { swipeStartRef.current = null; }}
@@ -86,7 +125,7 @@ export default function MobileMiniPlayer() {
       <button
         type="button"
         className="mobile-miniplayer__open"
-        onClick={() => navigate('/now-playing')}
+        onClick={openPlayer}
         aria-label={`${t('queue.touchNowPlaying')}: ${title}`}
       >
         <span className="mobile-miniplayer__cover">
@@ -104,7 +143,7 @@ export default function MobileMiniPlayer() {
       <button
         type="button"
         className="mobile-icon-btn"
-        onClick={() => casting ? castCommand('toggle') : togglePlay()}
+        onClick={toggle}
         aria-label={isPlaying ? t('player.pause') : t('common.play')}
       >
         {isPlaying
@@ -113,11 +152,11 @@ export default function MobileMiniPlayer() {
       </button>
       {/* With a hub set up, the hub button takes the place of Next. */}
       {hubSetUp && <MobileHubButton className="mobile-icon-btn mobile-miniplayer__hub" />}
-      {!hubSetUp && !currentRadio && !guestFollowsHost && (
+      {showNext && (
         <button
           type="button"
           className="mobile-icon-btn mobile-miniplayer__next"
-          onClick={() => casting ? castCommand('next') : next()}
+          onClick={skip}
           aria-label={t('player.next')}
         >
           <SkipForward size={24} fill="currentColor" aria-hidden="true" />

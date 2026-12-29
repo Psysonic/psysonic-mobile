@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Disc3, Library, ListMusic, Orbit as OrbitIcon, Search } from 'lucide-react';
@@ -8,6 +9,7 @@ import { useMobileActiveTab, useRecordMobileTab } from '@/features/mobileShell/h
 import { barsFolded, unfoldBars, useCollapseBarsOnScroll } from '@/features/mobileShell/hooks/useCollapseBarsOnScroll';
 import { useOrbitPendingApprovalCount, useOrbitStore } from '@/features/orbit';
 import { forgetSearchReturn } from '@/features/mobileShell/utils/searchReturn';
+import { useNativeTabs } from '@/features/mobileShell/ios/nativeBars';
 
 const TABS: ReadonlyArray<{ id: MobileTabId; icon: typeof Disc3; labelKey: string }> = [
   { id: 'mainstage', icon: Disc3, labelKey: 'sidebar.mainstage' },
@@ -20,7 +22,8 @@ const TABS: ReadonlyArray<{ id: MobileTabId; icon: typeof Disc3; labelKey: strin
  * Floating glass tab bar with the round search button beside it. While the page
  * scrolls down it folds to a single Mainstage button (its first tab), with the
  * player bar moving in between it and the search button; a tap on that button
- * unfolds the tabs again. The search itself is `MobileSearchHost`.
+ * unfolds the tabs again. The search itself is `MobileSearchHost`. From iOS 26 on the
+ * system's own glass tab bar takes its place on screen (`ios/nativeBars.ts`).
  */
 export default function MobileTabBar() {
   const { t } = useTranslation();
@@ -47,9 +50,26 @@ export default function MobileTabBar() {
     navigate(root);
   };
 
+  const badgeCount = pendingApprovals > 99 ? '99+' : String(pendingApprovals);
+  const tabsRef = useRef<HTMLElement>(null);
+  const native = useNativeTabs(
+    {
+      tabs: [...TABS.map(({ id, labelKey }) => ({ id, label: t(labelKey) })), { id: 'search', label: t('search.title') }],
+      active,
+      badge: !orbitLive ? null : pendingApprovals > 0 ? badgeCount : '',
+      badgeLabel: !orbitLive ? null : pendingApprovals > 0 ? `${pendingApprovals} ${t('orbit.approvalTitle')}` : t('orbit.guestLive'),
+    },
+    {
+      ...Object.fromEntries(TABS.map(({ id }) => [`tab:${id}`, () => openTab(id)])),
+      // Folded, the circle only brings the tabs back; the search is not one of them.
+      'tab:search': () => { requestOpenSearch(); },
+    },
+    tabsRef,
+  );
+
   return (
-    <div className="mobile-tabbar" data-visualizer-overlay-exempt="shell">
-      <nav className="mobile-tabbar__tabs mobile-glass">
+    <div className="mobile-tabbar" aria-hidden={native || undefined} data-visualizer-overlay-exempt="shell">
+      <nav ref={tabsRef} className="mobile-tabbar__tabs mobile-glass">
         {TABS.map(({ id, icon: Icon, labelKey }) => (
           <button
             key={id}
@@ -63,7 +83,7 @@ export default function MobileTabBar() {
             {/* A session is running: the Orbit tab is its room. */}
             {id === 'orbit' && orbitLive && (pendingApprovals > 0 ? (
               <>
-                <span className="mobile-tabbar__badge" aria-hidden="true">{pendingApprovals > 99 ? '99+' : pendingApprovals}</span>
+                <span className="mobile-tabbar__badge" aria-hidden="true">{badgeCount}</span>
                 <span className="mobile-visually-hidden">{`${pendingApprovals} ${t('orbit.approvalTitle')}`}</span>
               </>
             ) : (

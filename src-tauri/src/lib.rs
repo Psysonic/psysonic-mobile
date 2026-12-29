@@ -590,6 +590,7 @@ pub fn run() {
                 ios::carplay::listen(app.handle());
                 ios::siri::listen(app.handle());
                 ios::widgets::listen(app.handle());
+                ios::bars::listen(app.handle());
                 ios::network::observe(app.handle());
                 ios::backup::exclude_media_dir(app.handle());
                 // Debug builds: the iPad screenshot job's login, page and orientation.

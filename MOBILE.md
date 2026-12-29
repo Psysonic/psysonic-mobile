@@ -23,9 +23,9 @@ mobile apps with the next merge, so desktop, iOS and Android stay in step.
 |---|---|---|---|
 | Native (Rust) | `src-tauri/src/ios/` | `src-tauri/src/android/` | everything else in `src-tauri/` behind `cfg(mobile)` |
 | Native (Kotlin) | | `src-tauri/android/*.kt` (activity, media session, playback service, Android Auto, home screen widgets and Quick Settings tiles) | |
-| Native (Swift) | `src-tauri/ios/widgets/` (home and lock screen widgets, Control Center controls) | | |
-| Touch UI (React) | `src/features/mobileShell/ios/` | `src/features/mobileShell/android/`, `src/styles/mobile/mobile-android.css` | the rest of `src/features/mobileShell/` and code behind `IS_MOBILE_SHELL` |
-| Build config | `src-tauri/tauri.ios.conf.json`, `src-tauri/Info.ios.plist`, `src-tauri/ios/patch-gen.mjs` (adds the widget extension to the generated Xcode project) | `src-tauri/tauri.android.conf.json`, `src-tauri/android/patch-gen.mjs` (patches the generated Gradle project) | `src-tauri/tauri.conf.json` |
+| Native (Swift) | `src-tauri/ios/widgets/` (home and lock screen widgets, Control Center controls), `src-tauri/ios/bars/` (tab bar and mini player in Liquid Glass) | | |
+| Touch UI (React) | `src/features/mobileShell/ios/`, `src/styles/mobile/mobile-ios.css` | `src/features/mobileShell/android/`, `src/styles/mobile/mobile-android.css` | the rest of `src/features/mobileShell/` and code behind `IS_MOBILE_SHELL` |
+| Build config | `src-tauri/tauri.ios.conf.json`, `src-tauri/Info.ios.plist`, `src-tauri/ios/patch-gen.mjs` (adds the widget extension and the native bars to the generated Xcode project) | `src-tauri/tauri.android.conf.json`, `src-tauri/android/patch-gen.mjs` (patches the generated Gradle project) | `src-tauri/tauri.conf.json` |
 | CI | `.github/workflows/ios.yml`, `.github/workflows/ios-ipad-sim.yml` (layout screenshots) | `.github/workflows/android.yml`, `.github/workflows/android-lint.yml` | |
 
 Rules of thumb:
@@ -148,6 +148,13 @@ when changing the files involved. Pure layout swaps (touch components, `DesktopO
 | Queue rows reorder by their grip only, as in playlists; holding the rest of a row opens a ring of quick actions (play next, like, info, radio, remove; the middle opens the full menu); swiping left removes, right plays next, both with an undo bar. Rows have no favorite heart (the ring has like); the setting for it is desktop-only. | Hold-to-drag left no gesture for quick actions; reported by testers. | `src/features/queue/hooks/useTouchQueueReorder.ts`, `useQueueRowGestures.ts`, `useQueueTouchRowActions.ts`, `components/QueueRingMenu.tsx`, `QueueUndoBar.tsx`, `QueueList.tsx` (`touch`) | Everything is behind `QueuePanel touch`; the desktop queue is unchanged. |
 | A long press on a song, album or playlist opens the ring with quick actions that follow the context; the middle opens the full menu. On track rows "Select" is a piece of the ring and starts the multi-selection. Artists keep the plain menu. | The ring is the touch shell's signature gesture; before, a long press opened a plain menu or started a selection. | `src/features/mobileShell/components/MobileTouchContextMenu.tsx`, `utils/ringItemActions.ts`, `src/features/playback/store/contextMenuInterceptor.ts` | A list gets the ring by asking for its normal menu on `contextmenu`. Rows that can be selected carry `data-ring-select`. The interceptor is only set during a touch-shell long press, so `openContextMenu` is unchanged on the desktop. |
 | Favorites has its own filter field, and the Mainstage favorites rail shows a hint when there are no favorite albums. | The touch search covers the whole page and always searches everything; a rail that vanishes can leave Mainstage blank. | `src/features/favorites/components/FavoritesFilterField.tsx`, `src/features/home/components/StarredEmptyRail.tsx` | Gated with `IS_MOBILE_SHELL`. |
+
+### Look
+
+| What | Why | Where | Watch out |
+|---|---|---|---|
+| Both phones show the same pages in the same order and the theme's colours; shape and material differ. iOS follows iOS 26/27 (capsules, circles, inset groups, floating sheets), Android keeps the squarer block look. | Each app should feel at home on its phone. | `src/styles/mobile/mobile-ios.css`, `src/ui/SheetCloseButton.tsx` | A new rounded or glass element in `mobile-shell.css` needs a look on both phones and goes into the matching group in `mobile-ios.css`. Pseudo-elements do not work inside `:is()`. |
+| From iOS 26 on, the phone layout's tab bar and mini player are UIKit views in the system's own Liquid Glass over the web view. The web bars stay mounted, only unseen: they publish what they show, a native tap runs their handlers, and they show again below iOS 26, in the sidebar layouts and whenever something covers them. | A web view cannot draw Apple's material with public API. | `src-tauri/ios/bars/GlassBars.swift`, `src-tauri/src/ios/bars.rs`, `src/features/mobileShell/ios/nativeBars.ts`, `MobileTabBar.tsx`, `MobileMiniPlayer.tsx` | Native views lie above every web element. An overlay that covers the middle of a bar sends them away by itself; a menu that leaves the bars free must match `OVERLAYS` in `nativeBars.ts`. New content or buttons in the web bars need their native twin. Sizes are kept twice: `Metric` in Swift, the variables in `mobile-ios.css`. |
 
 ### Tablets and foldables
 
