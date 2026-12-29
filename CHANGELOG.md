@@ -198,7 +198,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Phones and TV: no more stutter on a slow connection
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by malachi**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PRs [#107](https://github.com/Psysonic/psysonic-mobile/pull/107) and [#109](https://github.com/Psysonic/psysonic-mobile/pull/109), reported by malachi**
 
 * Songs no longer break up into short pieces. Psysonic loads enough first, then the song plays through. On a very slow connection, expect a longer wait at the start.
 * The next song is loaded ahead as soon as the playing one is complete.
