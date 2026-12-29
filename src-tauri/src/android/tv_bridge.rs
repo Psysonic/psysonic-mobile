@@ -200,6 +200,8 @@ fn dispatch(name: &str, args: &Value) -> Result<Value, String> {
             ))?;
             Ok(Value::Null)
         }
+        // Whether the playing or the next song needs the line: the hot cache waits meanwhile.
+        "lineWanted" => Ok(Value::Bool(psysonic_core::song_line::is_wanted())),
         other => Err(format!("unknown command {other}")),
     }
 }
