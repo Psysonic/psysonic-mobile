@@ -33,6 +33,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,8 @@ import org.json.JSONObject
 object PsysonicCarPlayer {
   private const val TAG = "PsysonicCarPlayer"
   private const val LOCAL_PREFIX = "psysonic-local://"
+  /** Media3 waits eight seconds; at home and away one of the two addresses often stays silent. */
+  private const val CONNECT_MS = 4000
   /** A play counts once half the song (at most four minutes) was heard, as in the app. */
   private const val SCROBBLE_MAX_MS = 4 * 60 * 1000L
 
@@ -74,6 +78,20 @@ object PsysonicCarPlayer {
   /** Streams of the queue on the server's other address; read on the loading thread. */
   @Volatile private var otherAddress: Map<String, String> = emptyMap()
   @Volatile private var onOtherAddress = false
+
+  /**
+   * ExoPlayer asks for a stream four times before it reports an error. Each of these goes to
+   * the address that did not just fail, or a silent one held the first song up for all four.
+   */
+  @OptIn(UnstableApi::class)
+  private val turnToOtherAddress = object : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+      generateSequence<Throwable>(info.exception) { it.cause }
+        .filterIsInstance<HttpDataSource.HttpDataSourceException>().firstOrNull()
+        ?.let { onOtherAddress = PsysonicRules.otherAddressAfter(it.dataSpec.uri.toString(), otherAddress, onOtherAddress) }
+      return super.getRetryDelayMsFor(info)
+    }
+  }
 
   /** Songs whose format Android cannot play (ALAC, APE, …): their stream, asked for as MP3. */
   private val asMp3 = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -165,6 +183,7 @@ object PsysonicCarPlayer {
           DefaultDataSource.Factory(
             ctx.applicationContext,
             DefaultHttpDataSource.Factory()
+              .setConnectTimeoutMs(CONNECT_MS)
               .setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext))
               .setContentTypePredicate { it == null || PsysonicRules.mayBeMusic(it) },
           ),
@@ -176,7 +195,7 @@ object PsysonicCarPlayer {
           val at = if (asked != item) spec.withUri(Uri.parse(asked)) else spec
           at.withAdditionalHeaders(PsysonicCarSnapshot.headersFor(ctx.applicationContext, asked))
         },
-      ),
+      ).setLoadErrorHandlingPolicy(turnToOtherAddress),
     )
     // PsysonicMedia asks for audio focus and answers its loss, as for the web view's player.
     .setAudioAttributes(
@@ -232,7 +251,6 @@ object PsysonicCarPlayer {
       when (val step = PsysonicRules.carErrorStep(passing, retries, skips, p.hasNextMediaItem())) {
         is PsysonicRules.CarErrorStep.Retry -> {
           retries++
-          if (otherAddress.isNotEmpty()) onOtherAddress = !onOtherAddress
           // A station goes on live, a song from where it stopped.
           if (radio) p.seekToDefaultPosition()
           retryPending = true

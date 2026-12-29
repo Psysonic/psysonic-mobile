@@ -108,6 +108,20 @@ object PsysonicRules {
   }
 
   /**
+   * Whether to load from the servers' other addresses (`others`: stream to its other address)
+   * after `failed` did not load. The address that failed decides: with two songs loading at
+   * once, the second failure would otherwise turn back to the first address.
+   */
+  fun otherAddressAfter(failed: String, others: Map<String, String>, onOther: Boolean): Boolean {
+    val server = failed.substringBefore("/rest/")
+    return when {
+      others.keys.any { it.substringBefore("/rest/") == server } -> true
+      others.values.any { it.substringBefore("/rest/") == server } -> false
+      else -> onOther
+    }
+  }
+
+  /**
    * Whether the phone lacks the format (Media3's `ERROR_CODE_PARSING_CONTAINER_*` and
    * `ERROR_CODE_DECOD*`): the app's own engine plays more than Android does.
    */

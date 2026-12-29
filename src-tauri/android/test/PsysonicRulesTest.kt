@@ -169,6 +169,19 @@ class PsysonicRulesTest {
   }
 
   @Test
+  fun aSilentAddressHandsOverToTheOtherOneAtItsFirstFailure() {
+    val others = mapOf("http://192.168.1.5/rest/stream.view?id=1" to "https://music.example/rest/stream.view?id=1")
+    val home = "http://192.168.1.5/rest/stream.view?id=1&format=mp3"
+    val away = "https://music.example/rest/stream.view?id=2"
+    assertEquals(true, PsysonicRules.otherAddressAfter(home, others, onOther = false))
+    // The next song, loaded ahead, failed on the same address: that does not turn back to it.
+    assertEquals(true, PsysonicRules.otherAddressAfter(home, others, onOther = true))
+    assertEquals(false, PsysonicRules.otherAddressAfter(away, others, onOther = true))
+    assertEquals(false, PsysonicRules.otherAddressAfter(home, emptyMap(), onOther = false))
+    assertEquals(true, PsysonicRules.otherAddressAfter("https://radio.example/live", others, onOther = true))
+  }
+
+  @Test
   fun aFormatThePhoneCannotPlayIsNotAPassingError() {
     for (code in listOf(3003, 4001, 4003, 4005)) assertTrue("$code", PsysonicRules.unplayableFormat(code))
     for (code in listOf(2001, 2004, 1004)) assertFalse("$code", PsysonicRules.unplayableFormat(code))
