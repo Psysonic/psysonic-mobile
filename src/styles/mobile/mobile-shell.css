@@ -858,6 +858,49 @@ html[data-mobile-app][data-mobile-bars='collapsed'] .mobile-miniplayer {
   display: none;
 }
 
+/* Radio favorites: the whole tile plays or stops, the heart stays on top of it
+   with a larger invisible touch area. */
+.radio-fav-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* The text block is a stacking context of its own (transform), so it has to sit
+   above the button as a whole for the heart to be reachable; taps on the text
+   fall through to the button. */
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.app-shell[data-mobile-app] .album-card:has(> .radio-fav-tap) .album-card-artist {
+  overflow: visible;
+}
+
+.app-shell[data-mobile-app] .album-card:has(> .radio-fav-tap) .album-card-artist > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info .radio-favorite-btn {
+  position: relative;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.app-shell[data-mobile-app] .radio-fav-tap ~ .album-card-info .radio-favorite-btn::after {
+  content: '';
+  position: absolute;
+  inset: -8px -16px -16px -8px;
+}
+
 /* Rails: 156px tiles, swipe instead of arrow buttons. */
 .app-shell[data-mobile-app] .album-row-nav {
   display: none;
