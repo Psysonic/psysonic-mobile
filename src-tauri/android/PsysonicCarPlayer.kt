@@ -11,6 +11,7 @@
 package dev.psysonic.player
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -95,6 +96,13 @@ object PsysonicCarPlayer {
 
   /** Songs whose format Android cannot play (ALAC, APE, …): their stream, asked for as MP3. */
   private val asMp3 = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+  /** Over which songs the quality for mobile data stands. */
+  private val meteredSongs = PsysonicMeteredSongs {
+    appContext?.getSystemService(ConnectivityManager::class.java)
+      ?.let { cm -> cm.activeNetwork?.let { cm.isActiveNetworkMetered } }
+  }
+  private var heardItem: String? = null
 
   /** Loads the current song again as MP3 from the server; false when that was tried already. */
   private fun convert(p: Player): Boolean {
@@ -191,7 +199,8 @@ object PsysonicCarPlayer {
           val item = spec.uri.toString()
           val stream = asMp3[item]
           val url = (stream ?: item).let { if (onOtherAddress) otherAddress[it] ?: it else it }
-          val asked = if (stream != null) PsysonicRules.asMp3(url) else url
+          val metered = meteredSongs.meteredFor(item)
+          val asked = PsysonicCarSnapshot.inQuality(ctx.applicationContext, url, metered, mp3 = stream != null)
           val at = if (asked != item) spec.withUri(Uri.parse(asked)) else spec
           at.withAdditionalHeaders(PsysonicCarSnapshot.headersFor(ctx.applicationContext, asked))
         },
@@ -219,6 +228,9 @@ object PsysonicCarPlayer {
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      val item = mediaItem?.localConfiguration?.uri?.toString()
+      heardItem?.let { if (it != item) meteredSongs.left(it) }
+      heardItem = item
       countHeard()
       trackStartedAt = System.currentTimeMillis()
       metadata()
@@ -350,6 +362,7 @@ object PsysonicCarPlayer {
     // Away from home the first address would cost its whole timeout on the first song.
     onOtherAddress = entries.first().optString("alt").let { it.isNotEmpty() && PsysonicCarHttp.answers(it) }
     asMp3.clear()
+    meteredSongs.clear()
     queue = entries
     radio = isRadio
     lastTrack = null

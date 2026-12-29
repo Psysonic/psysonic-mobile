@@ -41,19 +41,35 @@ object PsysonicCarSnapshot {
 
   private fun access(ctx: Context): JSONObject? = access.get { read(ctx, ACCESS_FILE) }
 
-  /** The extra headers the server at `url` wants. */
-  fun headersFor(ctx: Context, url: String): Map<String, String> {
-    val servers = access(ctx)?.optJSONArray("servers") ?: return emptyMap()
+  /** What the app left about the server address `url` belongs to. */
+  private fun addressOf(ctx: Context, url: String): JSONObject? {
+    val servers = access(ctx)?.optJSONArray("servers") ?: return null
     for (s in 0 until servers.length()) {
       val addresses = servers.getJSONObject(s).optJSONArray("addresses") ?: continue
       for (a in 0 until addresses.length()) {
         val address = addresses.getJSONObject(a)
-        if (!url.startsWith(address.optString("rest") + "/")) continue
-        val headers = address.optJSONObject("headers") ?: return emptyMap()
-        return headers.keys().asSequence().associateWith(headers::getString)
+        if (url.startsWith(address.optString("rest") + "/")) return address
       }
     }
-    return emptyMap()
+    return null
+  }
+
+  /** The extra headers the server at `url` wants. */
+  fun headersFor(ctx: Context, url: String): Map<String, String> {
+    val headers = addressOf(ctx, url)?.optJSONObject("headers") ?: return emptyMap()
+    return headers.keys().asSequence().associateWith(headers::getString)
+  }
+
+  /**
+   * The stream `url` in the quality of the settings: its address's, or on a metered connection
+   * the one for mobile data where there is one. A queue may have been built on another network.
+   */
+  fun inQuality(ctx: Context, url: String, metered: Boolean, mp3: Boolean): String {
+    val address = if ("/stream.view?" in url) addressOf(ctx, url) else null
+    val mobile = if (metered) address?.optJSONObject("metered") else null
+    if (mp3) return PsysonicRules.asMp3(url, mobile?.optInt("maxBitRate") ?: 0)
+    val quality = mobile ?: address ?: return url
+    return PsysonicRules.inQuality(url, quality.optInt("maxBitRate"), quality.optString("format"))
   }
 
   // ── The car player's own queue, so it goes on where it was after Android stopped the service.

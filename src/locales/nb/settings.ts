@@ -287,6 +287,8 @@ export const settings = {
   streamQualityTouchConnected: 'tilkoblet',
   streamQualityTouchHome: 'Hjemmenett',
   streamQualityTouchInternet: 'Internett',
+  streamQualityTouchMobileData: 'Mobildata',
+  streamQualityTouchSame: 'Som over',
   streamQualityTouchFooter: 'Navidrome transkoder strømmen ned til denne bitraten. Gjelder strømming via denne adressen; nedlastinger og hurtigbufrede spor spilles alltid i original kvalitet.',
   streamQualityTouchNavidromeOnly: 'Bare tilgjengelig på Navidrome-servere.',
   showArtistImages: 'Vis artistbilder',

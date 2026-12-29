@@ -21,6 +21,7 @@ import { IS_ANDROID } from '@/lib/util/platform';
 import { useAuthStore } from '@/store/authStore';
 import type { ServerProfile } from '@/store/authStoreTypes';
 import { useLocalPlaybackStore } from '@/store/localPlaybackStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
 
 interface CarAccessHost {
   /** Older app builds lack them. */
@@ -38,6 +39,8 @@ interface CarAddress {
   /** 0 streams the original. */
   maxBitRate: number;
   format: string;
+  /** Goes before the two above on a metered connection; the service looks as a song loads. */
+  metered?: { maxBitRate: number; format: string };
 }
 
 interface CarServer {
@@ -78,6 +81,7 @@ function carServer(server: ServerProfile): CarServer {
   const auth = useAuthStore.getState();
   // Transcoding is asked of Navidrome only, as in the app (`streamQualityResolve.ts`).
   const transcodes = isNavidromeServer(auth.subsonicServerIdentityByServer[server.id]);
+  const metered = (transcodes && useMeteredStreamQualityStore.getState().quality) || undefined;
   const current = connectBaseUrlForServer(server);
   const addresses = serverAddressEndpoints(server).map(endpoint => endpoint.url);
   return {
@@ -92,6 +96,7 @@ function carServer(server: ServerProfile): CarServer {
         headers: headersForServerRequest(server, url),
         maxBitRate: (transcodes && auth.streamQualityByAddress[url]) || 0,
         format: (transcodes && auth.streamFormatByAddress[url]) || 'auto',
+        ...(metered && { metered }),
       })),
   };
 }
@@ -196,11 +201,13 @@ export function installAndroidAutoAccess(): () => void {
   const offFiles = useLocalPlaybackStore.subscribe((state, prev) => {
     if (state.entries !== prev.entries) saveSoon();
   });
+  const offQuality = useMeteredStreamQualityStore.subscribe(saveSoon);
   i18n.on('languageChanged', saveSoon);
   saveSoon();
   return () => {
     offAuth();
     offFiles();
+    offQuality();
     i18n.off('languageChanged', saveSoon);
     clearTimeout(timer);
   };

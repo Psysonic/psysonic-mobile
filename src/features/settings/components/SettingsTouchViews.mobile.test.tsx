@@ -3,6 +3,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '@/test/helpers/renderWithProviders';
 import { resetAllStores } from '@/test/helpers/storeReset';
 import { useAuthStore } from '@/store/authStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
 import type { ServerProfile } from '@/store/authStoreTypes';
 import { useMobileActionSheetStore } from '@/features/mobileShell/store/mobileActionSheetStore';
 import type { NdLibrary, NdUser } from '@/lib/api/navidromeAdmin';
@@ -22,6 +23,7 @@ const server: ServerProfile = {
 beforeEach(() => {
   resetAllStores();
   useMobileActionSheetStore.setState({ isOpen: false });
+  useMeteredStreamQualityStore.setState({ quality: null });
   useAuthStore.setState({
     servers: [server],
     activeServerId: 'srv',
@@ -58,6 +60,29 @@ describe('StreamQualityTouchSection', () => {
     useMobileActionSheetStore.getState().choose('0');
     await vi.waitFor(() => expect(useAuthStore.getState().streamQualityByAddress).toEqual({}));
     expect(useMobileActionSheetStore.getState().isOpen).toBe(false);
+  });
+
+  it('has a quality of its own for mobile data, which follows the address until chosen', async () => {
+    const choose = async (title: string, id: string) => {
+      await vi.waitFor(() => {
+        expect(useMobileActionSheetStore.getState().isOpen).toBe(true);
+        expect(useMobileActionSheetStore.getState().title).toBe(title);
+      });
+      useMobileActionSheetStore.getState().choose(id);
+    };
+    renderWithProviders(<StreamQualityTouchSection t={i18n.t} />);
+    expect(screen.getByText('Same as above')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Mobile data'));
+    await choose('Streaming Quality', '96');
+    await choose('Transcode format', 'opus');
+    expect(await screen.findByText('96 kbps · OPUS')).toBeInTheDocument();
+    expect(useMeteredStreamQualityStore.getState().quality).toEqual({ maxBitRate: 96, format: 'opus' });
+    expect(useAuthStore.getState().streamQualityByAddress).toEqual({});
+
+    fireEvent.click(screen.getByText('Mobile data'));
+    await choose('Streaming Quality', 'same');
+    await vi.waitFor(() => expect(useMeteredStreamQualityStore.getState().quality).toBeNull());
   });
 
   it('stays read-only on servers that are not Navidrome', () => {

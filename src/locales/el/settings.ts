@@ -290,6 +290,8 @@ export const settings = {
   streamQualityTouchConnected: 'συνδεδεμένο',
   streamQualityTouchHome: 'Οικιακό δίκτυο',
   streamQualityTouchInternet: 'Διαδίκτυο',
+  streamQualityTouchMobileData: 'Δεδομένα κινητής',
+  streamQualityTouchSame: 'Όπως παραπάνω',
   streamQualityTouchFooter: 'Το Navidrome μετακωδικοποιεί τη ροή σε αυτόν τον ρυθμό bit. Ισχύει για τη ροή μέσω αυτής της διεύθυνσης· οι λήψεις και τα αποθηκευμένα κομμάτια παίζουν πάντα σε αρχική ποιότητα.',
   streamQualityTouchNavidromeOnly: 'Διαθέσιμο μόνο σε διακομιστές Navidrome.',
   showArtistImages: 'Προβολή Εικόνων Καλλιτεχνών',

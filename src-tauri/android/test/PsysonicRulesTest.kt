@@ -210,6 +210,52 @@ class PsysonicRulesTest {
   }
 
   @Test
+  fun aStreamIsAskedForInTheQualityOfTheConnection() {
+    val built = "https://home.example/rest/stream.view?id=a1&maxBitRate=256&format=mp3&u=user&t=tok"
+    assertEquals(
+      "https://home.example/rest/stream.view?id=a1&u=user&t=tok&maxBitRate=96&format=opus",
+      PsysonicRules.inQuality(built, 96, "opus"),
+    )
+    assertEquals("https://home.example/rest/stream.view?id=a1&u=user&t=tok", PsysonicRules.inQuality(built, 0, "auto"))
+    // Built on mobile data, loaded on Wi-Fi.
+    assertEquals(
+      "http://lan.example/rest/stream.view?id=a1&u=user&maxBitRate=128",
+      PsysonicRules.inQuality("http://lan.example/rest/stream.view?id=a1&u=user&format=opus&maxBitRate=96", 128, "auto"),
+    )
+  }
+
+  @Test
+  fun mp3KeepsToTheCapOfMobileData() {
+    assertEquals(
+      "https://home.example/rest/stream.view?id=a1&u=user&format=mp3&maxBitRate=96",
+      PsysonicRules.asMp3("https://home.example/rest/stream.view?id=a1&u=user&format=opus", 96),
+    )
+    assertEquals(
+      "https://home.example/rest/stream.view?id=a1&u=user&format=mp3&maxBitRate=320",
+      PsysonicRules.asMp3("https://home.example/rest/stream.view?id=a1&u=user", 0),
+    )
+  }
+
+  /** A song asks the server again after a seek or a break: in another quality, the bytes would not fit. */
+  @Test
+  fun theQualityIsChosenAsASongLoadsAndKeptWhileItPlays() {
+    var metered: Boolean? = false
+    val songs = PsysonicMeteredSongs { metered }
+    assertFalse(songs.meteredFor("one"))
+    metered = true
+    assertFalse(songs.meteredFor("one"))
+    assertTrue(songs.meteredFor("two"))
+    metered = false
+    assertTrue(songs.meteredFor("two"))
+    songs.left("one")
+    // Without a network there is nothing to choose yet.
+    metered = null
+    assertFalse(songs.meteredFor("one"))
+    metered = true
+    assertTrue(songs.meteredFor("one"))
+  }
+
+  @Test
   fun loadingIsNotReportedAsPlaying() {
     assertEquals(PsysonicRules.Sound.Buffering, PsysonicRules.sound(wanted = true, heard = false))
     assertEquals(PsysonicRules.Sound.Playing, PsysonicRules.sound(wanted = true, heard = true))

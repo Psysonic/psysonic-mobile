@@ -290,6 +290,8 @@ export const settings = {
   streamQualityTouchConnected: 'підключено',
   streamQualityTouchHome: 'Домашня мережа',
   streamQualityTouchInternet: 'Інтернет',
+  streamQualityTouchMobileData: 'Мобільний інтернет',
+  streamQualityTouchSame: 'Як вище',
   streamQualityTouchFooter: 'Navidrome перекодовує потік до цього бітрейту. Діє для потокового відтворення через цю адресу; завантажені та кешовані треки завжди грають в оригінальній якості.',
   streamQualityTouchNavidromeOnly: 'Доступно лише на серверах Navidrome.',
   showArtistImages: 'Показувати зображення виконавців',

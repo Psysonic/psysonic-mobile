@@ -1,5 +1,6 @@
 import md5 from 'md5';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
 
 vi.mock('@/lib/util/platform', async importOriginal => ({ ...(await importOriginal<object>()), IS_ANDROID: true }));
 vi.mock('@/features/mobileShell/car/carplayContent', () => ({ carPlayMixItem: () => ({ node: 'random' }) }));
@@ -51,6 +52,15 @@ describe('buildCarAccess', () => {
       'http://192.168.0.10:4533/rest': { headers: {}, maxBitRate: 0, format: 'auto' },
       'https://home.example/rest': { headers: { 'X-Gate': 'pass' }, maxBitRate: 192, format: 'opus' },
     });
+  });
+
+  it('names the quality for mobile data beside it, for Navidrome only', () => {
+    useMeteredStreamQualityStore.setState({ quality: { maxBitRate: 96, format: 'opus' } });
+    const metered = () => buildCarAccess()!.servers[0].addresses.map(address => address.metered);
+    expect(metered()).toEqual([{ maxBitRate: 96, format: 'opus' }, { maxBitRate: 96, format: 'opus' }]);
+    useAuthStore.setState({ subsonicServerIdentityByServer: {} });
+    expect(metered()).toEqual([undefined, undefined]);
+    useMeteredStreamQualityStore.setState({ quality: null });
   });
 
   it('carries a token, never the password', () => {

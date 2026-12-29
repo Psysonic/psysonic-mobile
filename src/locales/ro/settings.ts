@@ -289,6 +289,8 @@ export const settings = {
   streamQualityTouchConnected: 'conectat',
   streamQualityTouchHome: 'Rețea de acasă',
   streamQualityTouchInternet: 'Internet',
+  streamQualityTouchMobileData: 'Date mobile',
+  streamQualityTouchSame: 'Ca mai sus',
   streamQualityTouchFooter: 'Navidrome transcodează streamul la această rată de biți. Se aplică streamingului prin această adresă; descărcările și piesele din cache se redau mereu la calitatea originală.',
   streamQualityTouchNavidromeOnly: 'Disponibil doar pe servere Navidrome.',
   showArtistImages: 'Afișează Imagini Artist',

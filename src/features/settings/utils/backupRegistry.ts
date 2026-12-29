@@ -166,6 +166,7 @@ export const BACKUP_REGISTRY: readonly BackupEntry[] = [
   { key: 'psysonic_mobile_grid_layout', tier: 'added', storage: 'json' },
   { key: 'psysonic_mobile_screen', tier: 'added', storage: 'json' },
   { key: 'psysonic_mobile_playback', tier: 'added', storage: 'json' },
+  { key: 'psysonic_metered_stream_quality', tier: 'added', storage: 'json' },
   { key: 'psysonic_alarms', tier: 'added', storage: 'json' },
   { key: 'psysonic_album_year_display', tier: 'added', storage: 'json' },
   { key: 'psysonic_artist_view_mode', tier: 'added', storage: 'json' },

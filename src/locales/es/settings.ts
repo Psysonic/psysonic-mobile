@@ -286,6 +286,8 @@ export const settings = {
   streamQualityTouchConnected: 'conectado',
   streamQualityTouchHome: 'Red doméstica',
   streamQualityTouchInternet: 'Internet',
+  streamQualityTouchMobileData: 'Datos móviles',
+  streamQualityTouchSame: 'Como arriba',
   streamQualityTouchFooter: 'Navidrome transcodifica el stream a esta tasa de bits. Se aplica al streaming por esta dirección; las descargas y las pistas en caché siempre suenan en calidad original.',
   streamQualityTouchNavidromeOnly: 'Solo disponible en servidores Navidrome.',
   showArtistImages: 'Mostrar Imágenes de Artistas',

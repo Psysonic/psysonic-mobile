@@ -9,6 +9,9 @@ import { audioInvalidatePreloads } from '@/lib/api/audio';
 import { subscribeConnectCache } from '@/lib/server/serverEndpoint';
 import { registerPlaybackEngineBridge } from '@/store/playbackEngineBridge';
 import { useAuthStore } from '@/store/authStore';
+import { useMeteredStreamQualityStore } from '@/store/meteredStreamQualityStore';
+import { useMeteredNetworkStore } from '@/lib/network/meteredNetwork';
+import { meteredStreamQuality } from '@/features/playback/utils/playback/streamQualityResolve';
 import { isAutoDjAlbumGaplessEnabled, registerAutoDjAlbumPositionsLoader } from '@/features/playback/utils/playback/autodjAlbumGapless';
 import { sameQueueItemRef } from '@/features/playback/utils/playback/queueIdentity';
 import { getAlbumForServer } from '@/lib/api/subsonicLibrary';
@@ -47,6 +50,18 @@ registerPlaybackEngineBridge({
 subscribeConnectCache(() => {
   void invalidateNativePreloads().catch(() => {});
 });
+
+// Mobile data with a quality of its own begins or ends: the song playing stays as it was
+// loaded, one prepared in the other quality does not.
+let meteredQuality = JSON.stringify(meteredStreamQuality());
+const onMeteredQuality = () => {
+  const now = JSON.stringify(meteredStreamQuality());
+  if (now === meteredQuality) return;
+  meteredQuality = now;
+  void invalidateNativePreloads().catch(() => {});
+};
+useMeteredNetworkStore.subscribe(onMeteredQuality);
+useMeteredStreamQualityStore.subscribe(onMeteredQuality);
 
 // A repeat-mode change can replace the already decoded successor (including
 // a repeated current song). Cancel that source before progress prepares the

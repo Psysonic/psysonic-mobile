@@ -133,9 +133,17 @@ object PsysonicRules {
     return !type.startsWith("text/") && type != "application/json" && type != "application/xml"
   }
 
-  /** The same song from the server as MP3. */
-  fun asMp3(streamUrl: String): String =
-    streamUrl.replace(Regex("&(maxBitRate|format)=[^&]*"), "") + "&format=mp3&maxBitRate=320"
+  private fun withoutQuality(streamUrl: String): String = streamUrl.replace(Regex("&(maxBitRate|format)=[^&]*"), "")
+
+  /** The same song from the server as MP3, at most at `cap` where there is one (0: none). */
+  fun asMp3(streamUrl: String, cap: Int = 0): String =
+    withoutQuality(streamUrl) + "&format=mp3&maxBitRate=${if (cap > 0) cap else 320}"
+
+  /** The stream in this quality instead of the one its address was built with. */
+  fun inQuality(streamUrl: String, maxBitRate: Int, format: String): String =
+    withoutQuality(streamUrl) +
+      (if (maxBitRate > 0) "&maxBitRate=$maxBitRate" else "") +
+      (if (format.isNotEmpty() && format != "auto") "&format=$format" else "")
 
   enum class Sound { Playing, Buffering, Paused }
 
@@ -173,4 +181,28 @@ object PsysonicRules {
 
   /** "Continue listening". */
   fun carResumeNode(node: String): Boolean = node == "resume"
+}
+
+/**
+ * Which songs of the queue load over a metered connection. That is settled as a song first
+ * loads and stays until it is over: after a seek or a break the server is asked for the rest of
+ * the same bytes, and in another quality they would not fit.
+ *
+ * `metered` is null without a network. Asked on the player's loading threads.
+ */
+class PsysonicMeteredSongs(private val metered: () -> Boolean?) {
+  private val chosen = HashMap<String, Boolean>()
+
+  @Synchronized
+  fun meteredFor(song: String): Boolean =
+    chosen[song] ?: metered()?.also { chosen[song] = it } ?: false
+
+  /** The song is over: the next time, it is settled anew. */
+  @Synchronized
+  fun left(song: String) {
+    chosen.remove(song)
+  }
+
+  @Synchronized
+  fun clear() = chosen.clear()
 }

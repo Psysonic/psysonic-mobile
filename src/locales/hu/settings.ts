@@ -290,6 +290,8 @@ export const settings = {
   streamQualityTouchConnected: 'csatlakozva',
   streamQualityTouchHome: 'Otthoni hálózat',
   streamQualityTouchInternet: 'Internet',
+  streamQualityTouchMobileData: 'Mobilinternet',
+  streamQualityTouchSame: 'Mint fent',
   streamQualityTouchFooter: 'A Navidrome erre a bitrátára kódolja át a streamet. Az ezen a címen át történő streamelésre vonatkozik; a letöltések és a gyorsítótárazott számok mindig eredeti minőségben szólnak.',
   streamQualityTouchNavidromeOnly: 'Csak Navidrome-szervereken érhető el.',
   showArtistImages: 'Előadói képek megjelenítése',

@@ -286,6 +286,8 @@ export const settings = {
   streamQualityTouchConnected: '已连接',
   streamQualityTouchHome: '家庭网络',
   streamQualityTouchInternet: '互联网',
+  streamQualityTouchMobileData: '移动数据',
+  streamQualityTouchSame: '同上',
   streamQualityTouchFooter: 'Navidrome 会将串流转码到此比特率。适用于通过此地址的串流；下载和缓存的曲目始终以原始音质播放。',
   streamQualityTouchNavidromeOnly: '仅适用于 Navidrome 服务器。',
   showArtistImages: '显示艺术家图片',

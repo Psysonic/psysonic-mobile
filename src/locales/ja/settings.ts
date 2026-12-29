@@ -290,6 +290,8 @@ export const settings = {
   streamQualityTouchConnected: '接続中',
   streamQualityTouchHome: 'ホームネットワーク',
   streamQualityTouchInternet: 'インターネット',
+  streamQualityTouchMobileData: 'モバイルデータ',
+  streamQualityTouchSame: '上と同じ',
   streamQualityTouchFooter: 'Navidrome がストリームをこのビットレートにトランスコードします。このアドレス経由のストリーミングに適用され、ダウンロード済みやキャッシュ済みの曲は常に元の音質で再生されます。',
   streamQualityTouchNavidromeOnly: 'Navidrome サーバーでのみ利用できます。',
   showArtistImages: 'アーティスト画像を表示',
