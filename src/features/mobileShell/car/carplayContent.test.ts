@@ -219,7 +219,7 @@ describe('carplayContent', () => {
     expect(await nodes('artists')).toEqual(['artists|A', 'artists|OTHER']);
     const first = await nodes('artists|A');
     expect(first).toHaveLength(201);
-    expect(first.at(-1)).toBe('artists|A|200');
+    expect(first[200]).toBe('artists|A|200');
     expect(await nodes('artists|A|200')).toHaveLength(50);
     mocks.fetchLocalArtistCatalogChunk.mockImplementation(async () => null);
   });
