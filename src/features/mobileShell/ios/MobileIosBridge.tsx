@@ -15,6 +15,7 @@ import { watchIosNetworkChanges } from '@/features/mobileShell/ios/iosNetworkCha
 import { keepScreenOnForLibraryDownloads } from '@/features/mobileShell/ios/libraryDownloadScreenOn';
 import { resumeWhenCarReconnects } from '@/features/mobileShell/utils/carResume';
 import { keepEqPerIosOutput } from '@/features/mobileShell/ios/iosEqOutput';
+import { startNativeBars } from '@/features/mobileShell/ios/nativeBars';
 
 /**
  * Touch shell plumbing to the native iOS side: calls / lost headphones pause the
@@ -27,7 +28,8 @@ import { keepEqPerIosOutput } from '@/features/mobileShell/ios/iosEqOutput';
  * With the setting on, music the car stopped carries on when CarPlay connects again, and the
  * EQ is kept per output when that is switched on. The home screen widgets learn what plays.
  * Plays the server missed are sent when the app comes back to the front. Then, and on another
- * network, the servers are asked right away; the library sync follows a changed address.
+ * network, the servers are asked right away; the library sync follows a changed address. From
+ * iOS 26 on the tab bar and the mini player are drawn natively, in the system's Liquid Glass.
  */
 export default function MobileIosBridge() {
   useIosAudioInterruptions();
@@ -45,6 +47,7 @@ export default function MobileIosBridge() {
   useEffect(() => keepScreenOnForLibraryDownloads(), []);
   useEffect(() => resumeWhenCarReconnects(), []);
   useEffect(() => keepEqPerIosOutput(), []);
+  useEffect(() => startNativeBars(), []);
   useEffect(() => {
     let off: (() => void) | undefined;
     let unmounted = false;

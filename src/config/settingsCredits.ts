@@ -736,6 +736,13 @@ const CONTRIBUTOR_ENTRIES = [
       'Music Network — Playtrail scrobbling (PR #1990)',
     ],
   },
+  {
+    github: 'psyabit',
+    since: '1.57.0',
+    contributions: [
+      'iPhone and iPad — Liquid Glass bars and controls, iOS look (mobile PR #106)',
+    ],
+  },
 ] as const;
 
 // PR number of a contributor's first listed contribution, used as the

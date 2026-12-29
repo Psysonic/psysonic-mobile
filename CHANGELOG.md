@@ -95,6 +95,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Right-click an artist and choose **Don’t Scrobble**: their plays no longer go to Last.fm, ListenBrainz, your hub or any other service in the **Music Network**, neither as scrobble nor as Now Playing. Plays still waiting to be sent are dropped too, and importing a listening history into the hub leaves them out; what was already sent stays. The statistics on this device keep counting.
 * **Music Network → Excluded artists** lists them, with a way back for each. A switch there holds their plays back from your music server as well.
 
+### iPhone and iPad: Liquid Glass
+
+**By [@psyabit](https://github.com/psyabit), mobile PR [#106](https://github.com/Psysonic/psysonic-mobile/pull/106)**
+
+* On iOS 26 and later, the tab bar, the mini player and the round buttons are drawn in the system's own Liquid Glass and take on the colours of your theme. The bars fold while you scroll.
+* Pages, sheets and lists follow the iOS look, with the same layout and theme colours as before.
+* With the player held sideways, sheets and the "more" menu open in the right column, so cover and title stay visible.
+
 ## Fixed
 
 ### AUR package verifies its source

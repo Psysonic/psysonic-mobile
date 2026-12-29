@@ -5,3 +5,5 @@
 @import './mobile-layouts.css';
 /* Android app only, after the shared touch styles so it can adjust them. */
 @import './mobile-android.css';
+/* iOS app only, likewise. */
+@import './mobile-ios.css';
