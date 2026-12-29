@@ -119,7 +119,7 @@ export function ConnectProviderForm({
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t(preset.manifest.descriptionKey)}</div>
               </div>
               <button
-                className="btn btn-ghost"
+                className="btn btn-ghost connect-service-btn"
                 style={{ fontSize: 12, padding: '4px 12px', flexShrink: 0 }}
                 disabled={isBusy}
                 onClick={() => onPrimaryAction(preset)}

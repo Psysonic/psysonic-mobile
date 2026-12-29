@@ -62,7 +62,7 @@ export function ConnectFields({
         );
       })}
       {children}
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div className="connect-service-actions" style={{ display: 'flex', gap: '0.5rem' }}>
         <button className="btn btn-primary" style={{ fontSize: 12 }} disabled={busy} onClick={onSubmit}>
           {busy ? t('musicNetwork.connecting') : t('musicNetwork.connect')}
         </button>

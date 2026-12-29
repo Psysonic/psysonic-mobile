@@ -6601,3 +6601,55 @@ html[data-mobile-app] .mobile-hub-scanner__cancel {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Small buttons from the shared pages keep their look and get a finger-sized target around it. */
+html[data-mobile-app] :is(
+  .artist-tracks-source-select,
+  .artist-tracks-tab,
+  .artist-top-tracks-toggle,
+  .service-menu__trigger,
+  .connect-service-btn,
+  .connect-service-actions .btn,
+  .hub-stats-card-actions .btn,
+  .scrobble-exclusions button
+) {
+  position: relative;
+}
+
+html[data-mobile-app] :is(
+  .artist-tracks-source-select,
+  .artist-tracks-tab,
+  .artist-top-tracks-toggle,
+  .service-menu__trigger,
+  .connect-service-btn,
+  .connect-service-actions .btn,
+  .hub-stats-card-actions .btn,
+  .scrobble-exclusions button
+)::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100%;
+  min-width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+/* Rows below each other keep their targets apart. */
+html[data-mobile-app] .hub-stats-card-actions {
+  row-gap: 18px;
+}
+
+html[data-mobile-app] .scrobble-exclusions li {
+  min-height: 44px;
+  padding-block: 0;
+}
+
+html[data-mobile-app] .custom-select-option {
+  padding-block: 0.75rem;
+}
+
+html[data-mobile-app] .service-menu__item {
+  min-height: 44px;
+}
