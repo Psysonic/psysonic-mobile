@@ -2,6 +2,9 @@ import { useEffect, useSyncExternalStore, type RefObject } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress } from '@/features/playback';
 import { IS_IOS } from '@/lib/util/platform';
+import {
+  controlsMoving, findControls, hideWebControls, runControl, type NativeControl,
+} from './nativeControls';
 
 /**
  * The phone layout's tab bar and mini player in the system's Liquid Glass (iOS 26 and later):
@@ -11,6 +14,9 @@ import { IS_IOS } from '@/lib/util/platform';
  * only turn invisible while the native side reports `bars:shown`, so they are the fallback below
  * iOS 26, and what shows under a sheet: native views lie above every web element, so the native
  * bars go away whenever anything covers the web ones.
+ *
+ * The floating buttons (pinned page headers, the full-screen player's controls) work the same
+ * way without publishing anything: `nativeControls.ts` finds them in the page.
  */
 
 export interface NativeTabsView {
@@ -63,6 +69,10 @@ let shown = false;
 let running = false;
 let frame = 0;
 let lastSent = '';
+let lastOrder = 0;
+let controls: NativeControl[] = [];
+let controlsHeld = false;
+let scrollEnd: ReturnType<typeof setTimeout> | undefined;
 let lastProgress = -1;
 const shownListeners = new Set<() => void>();
 
@@ -85,15 +95,22 @@ function hexColor(css: string): string | null {
 
 const accents = new Map<string, string>();
 
-function themeColors(): { accent: string; dark: boolean } {
-  const style = getComputedStyle(document.documentElement);
-  const css = style.getPropertyValue('--accent').trim();
-  let accent = accents.get(css);
-  if (accent === undefined) {
-    accent = hexColor(css) ?? '#007aff';
-    accents.set(css, accent);
+function themeColor(css: string, fallback: string): string {
+  let color = accents.get(css);
+  if (color === undefined) {
+    color = hexColor(css) ?? fallback;
+    accents.set(css, color);
   }
-  return { accent, dark: style.colorScheme !== 'light' };
+  return color;
+}
+
+function themeColors(): { accent: string; onAccent: string; dark: boolean } {
+  const style = getComputedStyle(document.documentElement);
+  return {
+    accent: themeColor(style.getPropertyValue('--accent').trim(), '#007aff'),
+    onAccent: themeColor(style.getPropertyValue('--text-on-accent').trim(), '#ffffff'),
+    dark: style.colorScheme !== 'light',
+  };
 }
 
 const ASSET_URL = /^asset:\/\/localhost\//;
@@ -144,13 +161,12 @@ function flush(): void {
   frame = 0;
   if (!running) return;
   const root = document.documentElement;
-  const visible = !!tabs
-    && !root.hasAttribute('data-mobile-selecting')
-    && !overlayOpen()
-    && uncovered(tabs)
-    && uncovered(player);
+  const free = !root.hasAttribute('data-mobile-selecting') && !overlayOpen();
+  const visible = free && !!tabs && uncovered(tabs) && uncovered(player);
   // The web bars are back at once; they go again when the native ones report they are there.
   if (!visible) setShown(false);
+  controls = free && !controlsHeld ? findControls() : [];
+  hideWebControls(controls, null);
   const text = JSON.stringify({
     visible,
     folded: root.getAttribute('data-mobile-bars') === 'collapsed',
@@ -160,10 +176,14 @@ function flush(): void {
     badge: tabs?.view.badge ?? null,
     badgeLabel: tabs?.view.badgeLabel ?? null,
     player: player ? { ...player.view, cover: coverSource(player.element) } : null,
+    width: window.innerWidth,
+    controls,
   });
   if (text === lastSent) return;
   lastSent = text;
-  void emit('bars:state', JSON.parse(text)).catch(() => {});
+  // Two states sent at once may arrive the other way round: the native side keeps the newest.
+  lastOrder = Math.max(lastOrder + 1, Date.now());
+  void emit('bars:state', { ...JSON.parse(text), order: lastOrder }).catch(() => {});
 }
 
 function schedule(): void {
@@ -177,7 +197,24 @@ function sendProgress(): void {
   void emit('bars:progress', progress).catch(() => {});
 }
 
+/**
+ * While the player follows a finger down, its web buttons do; native ones would stay behind.
+ * Does nothing where there are none.
+ */
+export function holdNativeControls(held: boolean): void {
+  if (held === controlsHeld) return;
+  controlsHeld = held;
+  if (running) flush();
+}
+
+/** What the native side has on screen now: the bars, and which of the buttons. */
+interface Shown {
+  bars: boolean;
+  controls: string[];
+}
+
 function runAction(action: string): void {
+  if (runControl(action)) return;
   (tabs?.actions[action] ?? player?.actions[action])?.();
 }
 
@@ -192,20 +229,29 @@ export function startNativeBars(): () => void {
   void (async () => {
     keep(await listen<string>('bars:action', ({ payload }) => runAction(payload)));
     // Late answers to a state that has been replaced by "hidden" must not hide the web bars.
-    keep(await listen<boolean>('bars:shown', ({ payload }) => {
-      setShown(payload && lastSent.startsWith('{"visible":true'));
+    keep(await listen<Shown>('bars:shown', ({ payload }) => {
+      setShown(payload.bars && lastSent.startsWith('{"visible":true'));
+      hideWebControls(controls, new Set(payload.controls));
     }));
     schedule();
   })().catch(() => {});
 
   // Overlays come and go anywhere in the page; fold, selection and theme are on `<html>`.
   const nodes = new MutationObserver(schedule);
-  nodes.observe(document.body, { childList: true, subtree: true });
+  nodes.observe(document.body, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'disabled', 'aria-label', 'fill'],
+  });
   const root = new MutationObserver(schedule);
   root.observe(document.documentElement, { attributes: true });
   // Covers arrive after the title; load events do not bubble.
   document.addEventListener('load', schedule, true);
   window.addEventListener('resize', schedule);
+  // A page that slides in, or a header that settles after scrolling, has its final place then.
+  const settled = () => { if (controlsMoving()) schedule(); };
+  document.addEventListener('animationend', settled, true);
+  document.addEventListener('transitionend', settled, true);
+  const scrolled = () => { clearTimeout(scrollEnd); scrollEnd = setTimeout(schedule, 150); };
+  document.addEventListener('scroll', scrolled, { capture: true, passive: true });
   const offProgress = subscribePlaybackProgress(sendProgress);
   sendProgress();
   schedule();
@@ -218,6 +264,12 @@ export function startNativeBars(): () => void {
     root.disconnect();
     document.removeEventListener('load', schedule, true);
     window.removeEventListener('resize', schedule);
+    document.removeEventListener('animationend', settled, true);
+    document.removeEventListener('transitionend', settled, true);
+    document.removeEventListener('scroll', scrolled, { capture: true });
+    clearTimeout(scrollEnd);
+    controls = [];
+    hideWebControls(controls, null);
     offProgress();
     unlisten.forEach(off => off());
     setShown(false);

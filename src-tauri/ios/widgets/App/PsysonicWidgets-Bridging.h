@@ -8,4 +8,4 @@ bool psysonic_widget_web_ready(void);
 
 // `src-tauri/src/ios/bars.rs`, called by `ios/bars/GlassBars.swift`.
 void psysonic_bars_action(const char *action);
-void psysonic_bars_shown(bool shown);
+void psysonic_bars_shown(bool bars, const char *controls);

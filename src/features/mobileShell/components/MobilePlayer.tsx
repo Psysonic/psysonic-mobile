@@ -43,6 +43,8 @@ import MobileEqSheet from '@/features/mobileShell/components/MobileEqSheet';
 import { eqActive, useEqStore } from '@/store/eqStore';
 import { useViewPlaying, useViewRepeat, useViewShuffle, useViewTrack } from '@/features/hub';
 import MobileHubButton from '@/features/mobileShell/components/MobileHubButton';
+import { holdNativeControls } from '@/features/mobileShell/ios/nativeBars';
+import { usePlayerPanel } from '@/features/mobileShell/ios/usePlayerPanel';
 
 /** Height of the seek area, plain bar or waveform alike (px). */
 const SEEK_SLOT_PX = 32;
@@ -258,6 +260,8 @@ export default function MobilePlayer() {
   const { delayModalOpen, setDelayModalOpen, playPauseBind } = usePlaybackDelayPress(togglePlay);
   const scheduleRemaining = usePlaybackScheduleRemaining();
   const transportRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const metaRef = useRef<HTMLDivElement>(null);
   const playSlotRef = useRef<HTMLSpanElement>(null);
   const moreWasOpenRef = useRef(false);
   const [sheet, setSheet] = useState<'queue' | 'lyrics' | 'audio' | 'eq' | 'cast' | null>(null);
@@ -277,6 +281,11 @@ export default function MobilePlayer() {
   } | null>(null);
   const [swipeY, setSwipeY] = useState(0);
   const [coverX, setCoverX] = useState(0);
+  // iOS draws the buttons natively: from the start of a pull (`onTouchMove`) until the player is
+  // back in its place, the web ones do.
+  const pulled = swipeY > 0;
+  useEffect(() => { if (!pulled) holdNativeControls(false); }, [pulled]);
+  useEffect(() => () => holdNativeControls(false), []);
 
   const coverRef = usePlaybackTrackCoverRef(currentTrack ?? undefined);
   const { src, cacheKey } = usePlaybackCoverArt(coverRef, 800, {
@@ -319,6 +328,8 @@ export default function MobilePlayer() {
 
   const title = casting && castState.title ? castState.title : currentRadio ? currentRadio.name : currentTrack?.title;
 
+  usePlayerPanel(bodyRef, metaRef, !!title);
+
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const target = e.target as Element;
     // Touches inside the queue/lyrics sheets bubble here through the portal.
@@ -335,8 +346,10 @@ export default function MobilePlayer() {
     const dy = touch.clientY - swipe.y;
     const dx = touch.clientX - swipe.x;
     if (!swipe.axis) {
-      if (dy > SWIPE_START_PX && dy > Math.abs(dx)) swipe.axis = 'down';
-      else if (swipe.onCover && Math.abs(dx) > SWIPE_START_PX && Math.abs(dx) > Math.abs(dy)) swipe.axis = 'side';
+      if (dy > SWIPE_START_PX && dy > Math.abs(dx)) {
+        swipe.axis = 'down';
+        holdNativeControls(true);
+      } else if (swipe.onCover && Math.abs(dx) > SWIPE_START_PX && Math.abs(dx) > Math.abs(dy)) swipe.axis = 'side';
       else if (Math.abs(dx) > SWIPE_START_PX || dy < -SWIPE_START_PX) {
         swipeRef.current = null;
         return;
@@ -401,8 +414,8 @@ export default function MobilePlayer() {
             </div>
           </div>
 
-          <div className="mobile-player__body">
-            <div className="mobile-player__meta">
+          <div className="mobile-player__body" ref={bodyRef}>
+            <div className="mobile-player__meta" ref={metaRef}>
               <div className="mobile-player__meta-text">
                 <TouchMarquee className="mobile-player__title" measureKey={title}>{title}</TouchMarquee>
                 <TouchMarquee className="mobile-player__artist" measureKey={currentTrack?.id}>

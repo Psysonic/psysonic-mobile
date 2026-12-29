@@ -1,7 +1,7 @@
 // ⚠️ iOS territory, app target only (`patch-gen.mjs`).
 //
-// The phone layout's tab bar and mini player in the system's own Liquid Glass (iOS 26 and
-// later), drawn over the web view. The web layer decides everything: what they show, when
+// The phone layout's tab bar and mini player, and the floating buttons of its pages and of the
+// full-screen player, in the system's own Liquid Glass (iOS 26 and later), drawn over the web view. The web layer decides everything: what they show, when
 // they fold and when they are hidden (`src/features/mobileShell/ios/nativeBars.ts`); a tap
 // goes back there and runs the same code as a tap on the web bars. Rust carries both ways
 // (`src-tauri/src/ios/bars.rs`).
@@ -37,11 +37,43 @@ struct GlassBarsState: Decodable, Equatable {
         let extra: Extra?
     }
 
+    /// A floating button (`nativeControls.ts`): the web one's place in the page, and its look.
+    struct Control: Decodable, Equatable {
+        enum Style: String, Decodable { case round, prominent, plain }
+
+        let id: String
+        let symbol: String
+        let label: String
+        let x: CGFloat
+        let y: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+        let style: Style
+        /// Buttons with the same name share one piece of glass.
+        let group: String?
+        let active: Bool
+        let disabled: Bool
+
+        var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+
+        /// The same button of the next page: it stays on screen instead of blinking.
+        func replaces(_ other: Control) -> Bool {
+            symbol == other.symbol && frame == other.frame && style == other.style && group == other.group
+        }
+    }
+
+    /// Rises with every state: one that arrives late is out of date.
+    let order: Double
     let visible: Bool
     let folded: Bool
     let dark: Bool
     /// `#rrggbb`
     let accent: String
+    /// `#rrggbb`, for an icon on the accent colour.
+    let onAccent: String
+    /// The page's width: while the phone turns, places measured before do not fit.
+    let width: CGFloat
+    let controls: [Control]
     let tabs: [Tab]
     let active: String?
     /// Orbit: guests waiting for approval ("3"), or empty for a running session's plain dot.
@@ -57,10 +89,12 @@ final class PsysonicGlassBars: NSObject {
     // Called from any thread. Through the main queue and not through Tauri's event loop: that
     // one stands still while the page scrolls, which is when the bars fold.
 
-    /// Shows `json`, then answers whether the bars are now on screen; the web layer hides its
-    /// own only then.
+    /// Shows `json`, then answers what is now on screen; the web layer hides its own only then.
     @objc(apply:) static func apply(_ json: String) {
-        DispatchQueue.main.async { psysonic_bars_shown(show(json)) }
+        DispatchQueue.main.async {
+            guard let shown = show(json) else { return }
+            shown.controls.joined(separator: ",").withCString { psysonic_bars_shown(shown.bars, $0) }
+        }
     }
 
     @objc static func setProgress(_ progress: Double) {
@@ -70,20 +104,29 @@ final class PsysonicGlassBars: NSObject {
 
     /// The page is gone (a reload): nobody would answer a tap.
     @objc static func hide() {
-        DispatchQueue.main.async { remove() }
+        DispatchQueue.main.async {
+            newest = 0
+            remove()
+        }
     }
 
+    @MainActor private static var newest = 0.0
+
+    /// `nil` for a state that a newer one has overtaken.
     @MainActor
-    private static func show(_ json: String) -> Bool {
-        guard #available(iOS 26.0, *) else { return false }
+    private static func show(_ json: String) -> (bars: Bool, controls: [String])? {
+        guard #available(iOS 26.0, *) else { return (false, []) }
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         guard let state = try? JSONDecoder().decode(GlassBarsState.self, from: Data(json.utf8)),
               let host = windows.lazy.compactMap({ $0.rootViewController?.view }).first
         else {
             remove()
-            return false
+            return (false, [])
         }
-        return GlassBarsView.attached(to: host).show(state)
+        guard state.order > newest else { return nil }
+        newest = state.order
+        let view = GlassBarsView.attached(to: host)
+        return (view.show(state), view.controls.show(state, pageWidth: view.bounds.width))
     }
 
     @MainActor
@@ -98,7 +141,20 @@ final class PsysonicGlassBars: NSObject {
     }
 }
 
-/// The transparent layer over the web view. Only the bars take touches.
+/// The symbols of the tabs and the floating buttons, all in one weight.
+@available(iOS 26.0, *)
+@MainActor
+enum GlassSymbol {
+    /// Finer than the system's own tab symbols; `.light` gets lost over covers. One step heavier
+    /// with the system's Bold Text.
+    static var weight: UIImage.SymbolWeight { UIAccessibility.isBoldTextEnabled ? .medium : .regular }
+
+    static func image(_ name: String, size: CGFloat) -> UIImage? {
+        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight, scale: .medium))
+    }
+}
+
+/// The transparent layer over the web view. Only the bars and the buttons take touches.
 @available(iOS 26.0, *)
 @MainActor
 final class GlassBarsView: UIView, UITabBarDelegate {
@@ -125,13 +181,20 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         static let bar: CGFloat = 50
     }
 
-    private static let symbols: [String: (String, String)] = [
-        "mainstage": ("opticaldisc", "opticaldisc.fill"),
-        "library": ("books.vertical", "books.vertical.fill"),
-        "orbit": ("atom", "atom"),
-        "playlists": ("music.note.list", "music.note.list"),
-        "search": ("magnifyingglass", "magnifyingglass"),
+    /// Outlines, also for the current tab: the accent and the system's capsule mark it. The point
+    /// sizes even out what the symbols fill of theirs.
+    private static let symbols: [String: (name: String, size: CGFloat)] = [
+        "mainstage": ("opticaldisc", 21),
+        "library": ("books.vertical", 19.5),
+        "orbit": ("atom", 20),
+        "playlists": ("music.note.list", 20.5),
+        "search": ("magnifyingglass", 21),
     ]
+
+    private static func symbol(_ tab: String) -> UIImage? {
+        let symbol = symbols[tab] ?? ("circle", 21)
+        return GlassSymbol.image(symbol.name, size: symbol.size)
+    }
 
     /// Its glass shapes flow into each other when they come close (folding).
     private let container: UIVisualEffectView = {
@@ -142,6 +205,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
     private let tabBar = UITabBar()
     private let foldedTab = FoldedTabView()
     let player = GlassPlayerView()
+    let controls = GlassControlsView()
 
     private var state: GlassBarsState?
     private var shown = false
@@ -150,20 +214,32 @@ final class GlassBarsView: UIView, UITabBarDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        alpha = 0
+        for bar in bars { bar.alpha = 0 }
         container.contentView.addSubview(foldedTab)
         container.contentView.addSubview(player)
         addSubview(container)
         tabBar.delegate = self
         addSubview(tabBar)
+        addSubview(controls)
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(keyboardShows), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardHides), name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(boldTextChanged), name: UIAccessibility.boldTextStatusDidChangeNotification, object: nil)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func boldTextChanged() {
+        guard let current = state else { return }
+        state = nil
+        _ = show(current)
+        _ = controls.show(current, pageWidth: bounds.width)
+    }
+
+    /// What comes and goes as the bars; the buttons do so on their own.
+    private var bars: [UIView] { [container, tabBar] }
 
     // MARK: State
 
@@ -177,8 +253,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
 
         if last?.tabs != next.tabs {
             tabBar.items = next.tabs.enumerated().map { index, tab in
-                let (plain, selected) = Self.symbols[tab.id] ?? ("circle", "circle.fill")
-                return UITabBarItem(title: tab.label, image: UIImage(systemName: plain), selectedImage: UIImage(systemName: selected)).tagged(index)
+                UITabBarItem(title: tab.label, image: Self.symbol(tab.id), tag: index)
             }
         }
         if let index = next.tabs.firstIndex(where: { $0.id == "orbit" }), let item = tabBar.items?[index] {
@@ -189,7 +264,7 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         selectActiveTab()
 
         if let current = next.tabs.first(where: { $0.id == next.active }) ?? next.tabs.first {
-            foldedTab.show(symbol: (Self.symbols[current.id] ?? ("circle", "circle")).1, label: current.label, tab: current.id, accent: accent)
+            foldedTab.show(image: Self.symbol(current.id), label: current.label, tab: current.id, accent: accent)
         }
         if let content = next.player { player.show(content, accent: accent) }
 
@@ -211,10 +286,10 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         let show = (state?.visible ?? false) && !keyboardUp
         guard show != shown else { return }
         shown = show
-        accessibilityElementsHidden = !show
-        isUserInteractionEnabled = show
+        exposeElements()
         UIView.animate(withDuration: show ? 0.12 : 0.15, delay: 0, options: [.beginFromCurrentState]) {
-            self.alpha = show ? 1 : 0
+            for bar in self.bars { bar.alpha = show ? 1 : 0 }
+            self.tabBar.alpha = show && !self.folded ? 1 : 0
         }
     }
 
@@ -226,6 +301,8 @@ final class GlassBarsView: UIView, UITabBarDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         container.frame = bounds
+        controls.frame = bounds
+        controls.fit(pageWidth: bounds.width)
         arrange(animated: false, folding: false)
     }
 
@@ -235,14 +312,14 @@ final class GlassBarsView: UIView, UITabBarDelegate {
     }
 
     private func arrange(animated: Bool, folding: Bool) {
-        guard let state else { return }
-        let folded = state.folded && state.player != nil
+        guard state != nil else { return }
+        let folded = folded
         let bottom = bounds.height - max(12, safeAreaInsets.bottom - 13)
         let width = bounds.width - 2 * Metric.inset
 
         let changes = {
             self.tabBar.frame = CGRect(x: 0, y: bottom - Metric.tabs, width: self.bounds.width, height: self.bounds.height - bottom + Metric.tabs)
-            self.tabBar.alpha = folded ? 0 : 1
+            self.tabBar.alpha = folded || !self.shown ? 0 : 1
             self.foldedTab.frame = CGRect(x: Metric.inset, y: bottom - Metric.bar, width: Metric.bar, height: Metric.bar)
             self.foldedTab.isShown = folded
             let left = folded ? Metric.inset + Metric.bar + Metric.gap : Metric.inset
@@ -250,10 +327,10 @@ final class GlassBarsView: UIView, UITabBarDelegate {
             self.player.frame = CGRect(x: left, y: playerBottom - Metric.bar, width: width - (left - Metric.inset), height: Metric.bar)
             self.player.layoutIfNeeded()
         }
-        player.isHidden = state.player == nil
+        player.isHidden = state?.player == nil
         tabBar.isUserInteractionEnabled = !folded
         foldedTab.isUserInteractionEnabled = folded
-        exposeElements(folded: folded)
+        exposeElements()
 
         if animated && folding && !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(springDuration: 0.42, bounce: 0.14, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes)
@@ -263,18 +340,22 @@ final class GlassBarsView: UIView, UITabBarDelegate {
     }
 
     /// What VoiceOver reads, in this order; it is told when folding moves or swaps them.
-    private func exposeElements(folded: Bool) {
+    private func exposeElements() {
         let playing = player.isHidden ? [] : player.elements
-        let elements: [UIView] = folded ? [foldedTab.button] + playing : playing + [tabBar]
+        let bars: [UIView] = !shown ? [] : folded ? [foldedTab.button] + playing : playing + [tabBar]
+        let elements = [controls] + bars
         guard elements != accessibilityElements as? [UIView] else { return }
         accessibilityElements = elements
-        if shown { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
+        UIAccessibility.post(notification: .layoutChanged, argument: nil)
     }
+
+    private var folded: Bool { state.map { $0.folded && $0.player != nil } ?? false }
 
     // MARK: Touches
 
     /// Everything beside the bars belongs to the page below.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let button = controls.button(at: convert(point, to: controls)) { return button }
         guard shown else { return nil }
         for bar in [player, foldedTab] as [UIView] where !bar.isHidden && bar.isUserInteractionEnabled {
             let inside = convert(point, to: bar)
@@ -296,6 +377,150 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + (id == "search" ? 0.05 : 0.7)) { [weak self] in
             self?.selectActiveTab()
         }
+    }
+}
+
+/// The floating buttons, each where the page has its own.
+@available(iOS 26.0, *)
+@MainActor
+final class GlassControlsView: UIVisualEffectView {
+    private var buttons: [String: GlassControlButton] = [:]
+    private var groups: [String: UIVisualEffectView] = [:]
+    private var pageWidth: CGFloat = 0
+
+    init() {
+        // Less than the gap between neighbours: they only flow together when one swells.
+        let effect = UIGlassContainerEffect()
+        effect.spacing = 6
+        super.init(effect: effect)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    /// Returns the ids of the buttons on screen.
+    func show(_ state: GlassBarsState, pageWidth width: CGFloat) -> [String] {
+        let accent = UIColor(hex: state.accent) ?? .tintColor
+        let onAccent = UIColor(hex: state.onAccent) ?? .white
+        pageWidth = state.width
+        fit(pageWidth: width)
+
+        UIView.performWithoutAnimation {
+            var left = buttons.filter { id, _ in !state.controls.contains { $0.id == id } }
+            var next: [String: GlassControlButton] = [:]
+            for control in state.controls {
+                let twin = left.first { control.replaces($0.value.control) }?.key
+                let button = buttons[control.id] ?? twin.flatMap { left.removeValue(forKey: $0) } ?? GlassControlButton(control)
+                button.show(control, accent: accent, onAccent: onAccent)
+                next[control.id] = button
+            }
+            for button in left.values { button.removeFromSuperview() }
+            buttons = next
+            arrange(state.controls)
+        }
+        contentView.accessibilityElements = state.controls.compactMap { buttons[$0.id] }
+        return isHidden ? [] : state.controls.map(\.id)
+    }
+
+    /// The places belong to a page of another width until the page has turned too.
+    func fit(pageWidth width: CGFloat) {
+        isHidden = abs(pageWidth - width) > 1
+    }
+
+    private func arrange(_ controls: [GlassBarsState.Control]) {
+        let names = Set(controls.compactMap(\.group))
+        for (name, glass) in groups where !names.contains(name) {
+            glass.removeFromSuperview()
+            groups[name] = nil
+        }
+        for name in names {
+            let frame = controls.filter { $0.group == name }.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+            let glass = groups[name] ?? Self.glass()
+            groups[name] = glass
+            glass.frame = frame
+            if glass.superview !== contentView { contentView.addSubview(glass) }
+        }
+        for control in controls {
+            guard let button = buttons[control.id] else { continue }
+            let parent = control.group.flatMap { groups[$0] }
+            let host = parent?.contentView ?? contentView
+            if button.superview !== host { host.addSubview(button) }
+            button.frame = control.frame.offsetBy(dx: -(parent?.frame.minX ?? 0), dy: -(parent?.frame.minY ?? 0))
+        }
+    }
+
+    private static func glass() -> UIVisualEffectView {
+        let effect = UIGlassEffect(style: .regular)
+        effect.isInteractive = true
+        let view = UIVisualEffectView(effect: effect)
+        view.cornerConfiguration = .capsule()
+        return view
+    }
+
+    /// Beside its buttons, the glass leaves the touch to the page.
+    func button(at point: CGPoint) -> UIView? {
+        guard !isHidden else { return nil }
+        return buttons.values.first { $0.isEnabled && $0.bounds.contains(convert(point, to: $0)) }
+    }
+}
+
+@available(iOS 26.0, *)
+@MainActor
+private final class GlassControlButton: UIButton {
+    private(set) var control: GlassBarsState.Control
+    private var colors: [UIColor] = []
+    private var weight: UIImage.SymbolWeight?
+
+    init(_ control: GlassBarsState.Control) {
+        self.control = control
+        super.init(frame: control.frame)
+        // The web button also hears the finger come and go: a long press on play is its own.
+        addAction(UIAction { [weak self] _ in self?.send("down") }, for: .touchDown)
+        addAction(UIAction { [weak self] _ in self?.send("up") }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        addAction(UIAction { [weak self] _ in self?.send("tap") }, for: .primaryActionTriggered)
+        let pull = UISwipeGestureRecognizer(target: self, action: #selector(pulledDown))
+        pull.direction = .down
+        addGestureRecognizer(pull)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    private func send(_ step: String) { PsysonicGlassBars.send("control:\(step):\(control.id)") }
+
+    @objc private func pulledDown() { PsysonicGlassBars.send("control:swipe") }
+
+    func show(_ next: GlassBarsState.Control, accent: UIColor, onAccent: UIColor) {
+        let same = configuration != nil && next.replaces(control) && next.active == control.active
+            && next.disabled == control.disabled && colors == [accent, onAccent] && weight == GlassSymbol.weight
+        control = next
+        colors = [accent, onAccent]
+        weight = GlassSymbol.weight
+        accessibilityLabel = next.label
+        accessibilityTraits = next.active ? [.button, .selected] : .button
+        guard !same else { return }
+
+        var look: UIButton.Configuration
+        switch next.style {
+        case .round: look = .glass()
+        case .plain: look = .plain()
+        case .prominent:
+            look = .prominentGlass()
+            look.baseBackgroundColor = accent
+        }
+        look.cornerStyle = .capsule
+        look.contentInsets = .zero
+        if next.style == .prominent {
+            // This glass picks white by itself, too faint on a light accent.
+            look.image = UIImage(systemName: next.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .medium))?
+                .withTintColor(onAccent, renderingMode: .alwaysOriginal)
+        } else {
+            look.image = GlassSymbol.image(next.symbol, size: 20)
+        }
+        look.baseForegroundColor = next.active ? accent : .label
+        configuration = look
+        tintColor = next.style == .prominent || next.active ? accent : .label
+        isEnabled = !next.disabled
     }
 }
 
@@ -333,9 +558,9 @@ private final class FoldedTabView: UIVisualEffectView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-    func show(symbol: String, label: String, tab: String, accent: UIColor) {
+    func show(image: UIImage?, label: String, tab: String, accent: UIColor) {
         self.tab = tab
-        button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
+        button.setImage(image, for: .normal)
         button.tintColor = accent
         button.accessibilityLabel = label
     }
@@ -519,13 +744,6 @@ private final class CoverView: UIView {
         symbol.image = nil
         backgroundColor = .clear
         layer.contents = picture.cgImage
-    }
-}
-
-private extension UITabBarItem {
-    func tagged(_ tag: Int) -> UITabBarItem {
-        self.tag = tag
-        return self
     }
 }
 

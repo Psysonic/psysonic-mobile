@@ -10,6 +10,10 @@
    in mobile-shell.css without `!important`. */
 
 html[data-mobile-os='ios'][data-mobile-app] {
+  /* Or WebKit enlarges single lines when the phone is turned, and keeps them so. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+
   /* Controls: 44 px high ones become capsules, taller ones (two-line labels) stay calm. */
   --ios-control-radius: 22px;
   /* Inset grouped lists and cards; the cover inside a card is concentric with it. */
@@ -304,6 +308,19 @@ html[data-mobile-os='ios'][data-mobile-app][data-native-bars] :is(.mobile-tabbar
   backdrop-filter: none;
 }
 
+/* The floating buttons with a native twin (`ios/nativeControls.ts`). */
+html[data-mobile-os='ios'][data-mobile-app] [data-native-control] {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* Sideways there is no safe area above: the round close button keeps clear of the edge. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-player__top {
+    margin-top: 10px;
+  }
+}
+
 /* ─── Type: iOS large title; section names in sentence case ─── */
 html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-mobile] .page-title,
 html[data-mobile-os='ios'][data-mobile-app] .mobile-large-title {
@@ -406,6 +423,15 @@ html[data-mobile-os='ios'][data-mobile-app] :is(
 ):active:not(:disabled) {
   transform: scale(0.95);
   opacity: 0.75;
+}
+
+/* They take over from their native twins (`ios/nativeControls.ts`): there at once, not faded in. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-player__play,
+  .mobile-footer-btn,
+  .mobile-browse-header__top .btn
+) {
+  transition: transform 0.3s var(--ios-spring);
 }
 
 html[data-mobile-os='ios'][data-mobile-app] .mobile-player__play {
@@ -623,12 +649,79 @@ html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__header {
   padding: 6px 16px 10px 24px;
 }
 
+/* Sideways, sheets stay clear of the Dynamic Island and do not run across the whole screen. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet-backdrop {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet {
+    max-width: 720px;
+  }
+}
+
+/* ─── Sheets over the sideways player: a panel in its right column (`usePlayerPanel.ts`) ───
+ * From below the title to the bottom edge; cover, title and close button stay in view. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) {
+    --mobile-scrim: rgba(0, 0, 0, 0.2);
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet-backdrop {
+    box-sizing: border-box;
+    padding:
+      calc(var(--player-panel-top, 4px) + 8px)
+      max(env(safe-area-inset-right, 0px), calc(var(--player-panel-right, 24px) - 12px))
+      max(env(safe-area-inset-bottom, 0px), 10px)
+      max(env(safe-area-inset-left, 0px), calc(var(--player-panel-left, 24px) - 12px));
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet.mobile-sheet {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding-bottom: 0;
+    overflow: hidden;
+    border-radius: var(--ios-sheet-radius);
+    box-shadow: var(--ios-glass-rim), 0 8px 40px var(--mobile-sheet-shadow-color);
+  }
+
+  /* The "more" menu too, down to its button. */
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .context-menu {
+    inset:
+      calc(var(--player-panel-top, 4px) + 8px)
+      max(env(safe-area-inset-right, 0px), calc(var(--player-panel-right, 24px) - 12px))
+      calc(env(safe-area-inset-bottom, 0px) + 70px)
+      auto !important;
+    max-height: none !important;
+  }
+
+  /* The column is as narrow as the phone held upright: the queue head stacks as it does there. */
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .queue-panel--touch .queue-touch-header {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  /* Lists and the equalizer need the column's whole height. */
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet-backdrop:has(> :is(.mobile-sheet--queue, .mobile-sheet--tall, .mobile-eq-sheet)) {
+    padding-top: 10px !important;
+  }
+}
+
 /* ─── Menus: glass, icons in front, separators only between groups ─── */
 html[data-mobile-os='ios'][data-mobile-app] :is(.context-menu, .queue-touch-menu) {
   border: none;
   border-radius: 28px;
   background: color-mix(in srgb, var(--bg-elevated, var(--bg-card)) 88%, transparent);
   box-shadow: var(--ios-glass-rim), 0 16px 48px rgba(0, 0, 0, 0.32);
+}
+
+/* WebKit sends the mouse events that close a menu only from elements it takes for clickable. */
+html[data-mobile-os='ios'][data-mobile-app]:has(.context-menu) body {
+  cursor: pointer;
 }
 
 html[data-mobile-os='ios'][data-mobile-app] .queue-touch-menu {

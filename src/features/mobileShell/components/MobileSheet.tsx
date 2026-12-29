@@ -165,7 +165,7 @@ export default function MobileSheet({ title, hideTitle, onClose, className, chil
   const backdropStyle = closing
     ? { background: 'rgba(0, 0, 0, 0)', transition: `background ${CLOSE_MS}ms ease` }
     : dragY > 0
-      ? { background: `rgba(0, 0, 0, ${(0.45 * (1 - Math.min(dragY / dragRange, 1))).toFixed(3)})` }
+      ? { background: `color-mix(in srgb, var(--mobile-scrim) ${(100 * (1 - Math.min(dragY / dragRange, 1))).toFixed(1)}%, transparent)` }
       : undefined;
 
   return createPortal(

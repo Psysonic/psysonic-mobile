@@ -2,10 +2,11 @@
 //! later). They are UIKit views over the web view, in Swift (`src-tauri/ios/bars/`); this
 //! module only carries messages:
 //!
-//! - `bars:state` (web → native): what the bars show, whether they are folded or hidden,
+//! - `bars:state` (web → native): what the bars show, whether they are folded or hidden, and
+//!   the floating buttons of the page with their places,
 //! - `bars:progress` (web → native): the playing position, 0 to 1,
-//! - `bars:shown` (native → web): whether the native bars are on screen. Without a `true`
-//!   the web bars stay: below iOS 26, or when anything here is missing,
+//! - `bars:shown` (native → web): whether the native bars are on screen, and which of the
+//!   buttons. What it does not name stays web: below iOS 26, or when anything here is missing,
 //! - `bars:action` (native → web): a tap; the web layer runs what its own button runs.
 
 use std::ffi::{c_char, CStr};
@@ -67,11 +68,24 @@ fn hide() {
     }
 }
 
-/// The answer to a `bars:state` (`GlassBars.swift`), on the main thread.
+/// The answer to a `bars:state` (`GlassBars.swift`), on the main thread: the bars, and the ids
+/// of the buttons on screen, separated by commas.
+///
+/// # Safety
+/// `controls` is null or a NUL-terminated UTF-8 string that stays valid for the call.
 #[no_mangle]
-pub extern "C" fn psysonic_bars_shown(shown: bool) {
+pub unsafe extern "C" fn psysonic_bars_shown(bars: bool, controls: *const c_char) {
+    let ids = if controls.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(controls).to_string_lossy().into_owned()
+    };
+    let controls: Vec<&str> = ids.split(',').filter(|id| !id.is_empty()).collect();
     if let Some(app) = APP.get() {
-        let _ = app.emit("bars:shown", shown);
+        let _ = app.emit(
+            "bars:shown",
+            serde_json::json!({ "bars": bars, "controls": controls }),
+        );
     }
 }
 

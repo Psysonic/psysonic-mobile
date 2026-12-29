@@ -42,7 +42,7 @@ function renderBars() {
 /** The native side answers that its bars are on screen. */
 async function nativeReady() {
   await waitFor(() => expect(last()?.visible).toBe(true));
-  act(() => emitTauriEvent('bars:shown', true));
+  act(() => emitTauriEvent('bars:shown', { bars: true, controls: [] }));
 }
 
 describe('native bars', () => {
@@ -76,9 +76,9 @@ describe('native bars', () => {
     await waitFor(() => expect(last()?.visible).toBe(true));
     expect(root).not.toHaveAttribute(NATIVE_BARS_ATTR);
     expect(container.querySelector('.mobile-tabbar')).not.toHaveAttribute('aria-hidden');
-    act(() => emitTauriEvent('bars:shown', false));
+    act(() => emitTauriEvent('bars:shown', { bars: false, controls: [] }));
     expect(root).not.toHaveAttribute(NATIVE_BARS_ATTR);
-    act(() => emitTauriEvent('bars:shown', true));
+    act(() => emitTauriEvent('bars:shown', { bars: true, controls: [] }));
     expect(root).toHaveAttribute(NATIVE_BARS_ATTR);
     expect(container.querySelector('.mobile-tabbar')).toHaveAttribute('aria-hidden', 'true');
   });
@@ -125,7 +125,7 @@ describe('native bars', () => {
     await waitFor(() => expect(last().visible).toBe(false));
     expect(root).not.toHaveAttribute(NATIVE_BARS_ATTR);
     // A late answer from before the sheet must not hide the web bars under it.
-    act(() => emitTauriEvent('bars:shown', true));
+    act(() => emitTauriEvent('bars:shown', { bars: true, controls: [] }));
     expect(root).not.toHaveAttribute(NATIVE_BARS_ATTR);
     sheet.remove();
     await waitFor(() => expect(last().visible).toBe(true));
