@@ -969,6 +969,22 @@ pub struct LibraryScopePair {
     pub library_id: Option<String>,
 }
 
+/// The lists `library_browse_letters` knows.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LibraryLetterList {
+    Artists,
+    Albums,
+}
+
+/// One letter of a long list; `cursor` is where its albums begin (`None`: at the start).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryBrowseLetterDto {
+    pub letter: String,
+    pub cursor: Option<String>,
+}
+
 /// Entity kind accepted by `library_resolve_entity_sources`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]

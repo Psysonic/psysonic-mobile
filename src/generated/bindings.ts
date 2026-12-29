@@ -26,6 +26,8 @@ export const commands = {
 	cacheEntityId: string,
 	fetchCoverArtId: string,
 } | null, string>(__TAURI_INVOKE("library_resolve_cover_entry", { serverId, entity, entityId })),
+	/**  The letters a long artist or album list opens with in the car, in list order. */
+	libraryBrowseLetters: (kind: LibraryLetterList, scopes: LibraryScopePair[]) => typedError<LibraryBrowseLetterDto[], string>(__TAURI_INVOKE("library_browse_letters", { kind, scopes })),
 	/**
 	 *  Distinct disc count for an album in the local index (`0` when unknown / no live
 	 *  tracks, `1` for a single-disc release). The frontend gates per-disc cover
@@ -1780,6 +1782,12 @@ export type LibraryAnalysisProgressDto = {
 	doneTracks: number,
 };
 
+/**  One letter of a long list; `cursor` is where its albums begin (`None`: at the start). */
+export type LibraryBrowseLetterDto = {
+	letter: string,
+	cursor: string | null,
+};
+
 export type LibraryCoverBackfillBatchDto = {
 	items: CoverBackfillItem[],
 	/**  Entity ids only — compatibility shim for older callers. */
@@ -1810,6 +1818,9 @@ export type LibraryEntitySourceDto = {
 	starredAt: number | null,
 	userRating: number | null,
 };
+
+/**  The lists `library_browse_letters` knows. */
+export type LibraryLetterList = "artists" | "albums";
 
 export type LibraryMigrationBindSessionRequest = {
 	generation: number,

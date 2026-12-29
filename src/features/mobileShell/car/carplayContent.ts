@@ -22,9 +22,8 @@ import {
   offlineTrackCount,
   type OfflineLibraryCard,
 } from '@/features/offline';
-import { fetchAlbumBrowsePage } from '@/lib/library/albumBrowseLoad';
 import { fetchGenreAlbumPage } from '@/lib/library/genreAlbumBrowse';
-import { fetchLocalArtistCatalogChunk, runLocalRandomSongs } from '@/lib/library/browseTextSearch';
+import { runLocalRandomSongs } from '@/lib/library/browseTextSearch';
 import {
   deriveLibraryBrowseIndexScopes,
   getLibraryBrowseScope,
@@ -49,6 +48,7 @@ import { shouldAttemptSubsonicForServer } from '@/lib/network/subsonicNetworkGua
 import { onActiveServerBecameReachable } from '@/lib/network/activeServerReachability';
 import { answerCarList, onCarListsChanged, reportCarListChanged, reportFailedCarLists, _resetCarListAnswersForTest } from './carListAnswers';
 import { carShelf, _resetCarShelvesForTest } from './carShelves';
+import { albumPage, artistPage, letterTitle, type LetterPage } from './carLetters';
 import { attachCarPlayCovers } from './carplayCovers';
 import type { CarPlayItem, CarPlayList, CarPlaySection } from './carListTypes';
 
@@ -343,23 +343,35 @@ function libraryList(): CarPlayList {
   };
 }
 
-async function artistsList(): Promise<CarPlayList> {
+/** The letters of a long list, or a page of it with the way to the next. */
+function letterSections<T>(
+  kind: 'artists' | 'albums', letter: string | undefined, offset: number,
+  page: LetterPage<T>, rowsOf: (rows: T[]) => CarPlayItem[],
+): CarPlayList {
+  if ('letters' in page) {
+    return {
+      sections: [{ items: page.letters.map(at => ({ node: node(kind, at), title: letterTitle(at), browse: true })) }],
+    };
+  }
+  if (page.rows.length === 0) return empty();
+  const items = rowsOf(page.rows);
+  if (page.more && letter) {
+    items.push({ node: node(kind, letter, String(offset + LIST_LIMIT)), title: t('artists.loadMore'), browse: true });
+  }
+  return { sections: [{ items }] };
+}
+
+async function artistsList(letter?: string, offset = 0): Promise<CarPlayList> {
   const serverId = browseServerId();
   if (!serverId) return empty();
-  const chunk = await fetchLocalArtistCatalogChunk(serverId, 0, LIST_LIMIT, 'album', null, {
-    libraryScopes: getLibraryBrowseScope().pairs,
-  });
-  if (!chunk || chunk.artists.length === 0) return empty();
-  return {
-    sections: [{
-      items: chunk.artists.map(artist => ({
-        node: node('artist', artist.serverId ?? serverId, artist.id),
-        title: artist.name,
-        browse: true,
-        cover: { kind: 'artist' as const, id: artist.id, coverArt: artist.coverArt, serverId: artist.serverId ?? serverId },
-      })),
-    }],
-  };
+  const page = await artistPage(serverId, letter, offset, LIST_LIMIT);
+  if (!page) return empty();
+  return letterSections('artists', letter, offset, page, artists => artists.map(artist => ({
+    node: node('artist', artist.serverId ?? serverId, artist.id),
+    title: artist.name,
+    browse: true,
+    cover: { kind: 'artist' as const, id: artist.id, coverArt: artist.coverArt, serverId: artist.serverId ?? serverId },
+  })));
 }
 
 async function artistList(serverId: string, artistId: string): Promise<CarPlayList> {
@@ -369,18 +381,11 @@ async function artistList(serverId: string, artistId: string): Promise<CarPlayLi
   return { sections: [{ items: albumRows(albums, serverId) }] };
 }
 
-async function albumsList(): Promise<CarPlayList> {
+async function albumsList(letter?: string, offset = 0): Promise<CarPlayList> {
   const serverId = browseServerId();
   if (!serverId) return empty();
-  const page = await fetchAlbumBrowsePage(serverId, indexEnabled(serverId), {
-    sort: 'alphabeticalByName',
-    genres: [],
-    losslessOnly: false,
-    starredOnly: false,
-    compFilter: 'all',
-  }, 0, LIST_LIMIT);
-  if (page.albums.length === 0) return empty();
-  return { sections: [{ items: albumRows(page.albums, serverId) }] };
+  const page = await albumPage(serverId, indexEnabled(serverId), letter, offset, LIST_LIMIT);
+  return letterSections('albums', letter, offset, page, albums => albumRows(albums, serverId));
 }
 
 async function albumList(listNode: string, serverId: string, albumId: string): Promise<CarPlayList> {
@@ -542,8 +547,8 @@ async function listFor(id: string): Promise<CarPlayList> {
     case 'mix': return mixList();
     case 'feed': return feedList(parts[0]);
     case 'radio': return radioList();
-    case 'artists': return artistsList();
-    case 'albums': return albumsList();
+    case 'artists': return artistsList(parts[0], Number(parts[1] ?? 0));
+    case 'albums': return albumsList(parts[0], Number(parts[1] ?? 0));
     case 'genres': return genresList();
     case 'favorites': return favoritesList(id);
     case 'artist': return artistList(parts[0], parts[1]);

@@ -21,9 +21,11 @@ use crate::store::LibraryStore;
 const CANDIDATE_PAGE_SIZE: usize = 64;
 
 mod album;
+mod letters;
 mod track;
 
 pub use album::album_name_cursor;
+pub use letters::{album_letter, album_letter_cursor, album_letters, album_page, DIGITS, OTHER};
 
 #[cfg(test)]
 use track::{query_track_scope_candidates, track_identity_priorities};

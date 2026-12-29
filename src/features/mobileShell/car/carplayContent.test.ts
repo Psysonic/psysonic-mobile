@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   toggleShuffleMode: vi.fn(),
   toggleRepeat: vi.fn(),
   player: {} as Record<string, unknown>,
+  fetchLocalArtistCatalogChunk: vi.fn(async (..._args: unknown[]) => null as unknown),
   playlists: [] as Array<Record<string, unknown>>,
   serverUp: true,
 }));
@@ -69,9 +70,12 @@ vi.mock('@/lib/library/libraryBrowseScope', async importOriginal => ({
   deriveLibraryBrowseIndexScopes: () => [],
   browseScopeLibraryIdsForServer: () => undefined,
 }));
+vi.mock('@/lib/library/browseLetters', () => ({
+  fetchBrowseLetters: async () => [{ letter: 'A', cursor: null }, { letter: 'OTHER', cursor: null }],
+}));
 vi.mock('@/lib/library/browseTextSearch', async importOriginal => ({
   ...(await importOriginal<object>()),
-  fetchLocalArtistCatalogChunk: vi.fn(async () => null),
+  fetchLocalArtistCatalogChunk: mocks.fetchLocalArtistCatalogChunk,
   runLocalRandomSongs: mocks.runLocalRandomSongs,
 }));
 vi.mock('@/lib/api/subsonicLibrary', async importOriginal => ({
@@ -203,6 +207,21 @@ describe('carplayContent', () => {
     mocks.player = { currentTrack: { id: 't1' }, isPlaying: true, resume };
     await carPlayPlay('resume');
     expect(resume).toHaveBeenCalledOnce();
+  });
+
+  it('more artists than a page open by letter, and a long letter goes on behind its last row', async () => {
+    const all = Array.from({ length: 250 }, (_, n) => ({ id: `a${n}`, name: `A${n}` }));
+    mocks.fetchLocalArtistCatalogChunk.mockImplementation(async (...args: unknown[]) => {
+      const [offset, size] = [args[1] as number, args[2] as number];
+      return { artists: all.slice(offset, offset + size), hasMore: false };
+    });
+    const nodes = async (node: string) => (await carPlayList(node)).sections[0].items.map(item => item.node);
+    expect(await nodes('artists')).toEqual(['artists|A', 'artists|OTHER']);
+    const first = await nodes('artists|A');
+    expect(first).toHaveLength(201);
+    expect(first.at(-1)).toBe('artists|A|200');
+    expect(await nodes('artists|A|200')).toHaveLength(50);
+    mocks.fetchLocalArtistCatalogChunk.mockImplementation(async () => null);
   });
 
   it('the library lists recently added and the radio stations, and a station plays', async () => {

@@ -8,10 +8,9 @@ use psysonic_library::browse_support::genre_album_counts_for_server;
 use psysonic_library::dto::{
     LibraryAlbumDto, LibraryArtistDto, LibraryGenreAlbumsRequest, LibraryMainstageAlbumFeed,
     LibraryMainstageAlbumsRequest, LibraryMostPlayedRequest, LibraryScopeArtistDetailRequest,
-    LibraryScopeBrowseEntity, LibraryScopeBrowseRequest, LibraryScopeBrowseResponse,
-    LibrarySortClause, LibraryStatisticsScope, SortDir,
+    LibraryScopeBrowseResponse, LibrarySortClause, LibraryStatisticsScope, SortDir,
 };
-use psysonic_library::scope_browse::{self, album_name_cursor};
+use psysonic_library::scope_browse::{self, album_letter, album_letter_cursor, OTHER};
 use psysonic_library::{
     genre_album_browse, mainstage_browse, most_played, scope_merge, starred_browse,
 };
@@ -27,9 +26,6 @@ use super::Reader;
 /// Albums per cover row on the Start tab, and behind its "show all" tile.
 const SHELF_ROW: usize = 8;
 const SHELF_LIST: usize = 100;
-
-const OTHER: &str = "OTHER";
-const DIGITS: &str = "#";
 
 pub struct Lists<'a> {
     pub reader: &'a Reader,
@@ -52,15 +48,6 @@ fn sort_by(fields: &[&str]) -> Vec<LibrarySortClause> {
             dir: SortDir::Asc,
         })
         .collect()
-}
-
-/// Where a name stands in the album list, which is sorted by it without regard to case.
-fn album_letter(name: &str) -> String {
-    match name.bytes().next().map(|byte| byte.to_ascii_lowercase()) {
-        Some(letter @ b'a'..=b'z') => (letter.to_ascii_uppercase() as char).to_string(),
-        Some(byte) if byte > b'z' => OTHER.to_string(),
-        _ => DIGITS.to_string(),
-    }
 }
 
 fn letter_title(letter: &str) -> &str {
@@ -396,26 +383,7 @@ impl Lists<'_> {
         cursor: Option<String>,
         limit: usize,
     ) -> Result<LibraryScopeBrowseResponse, String> {
-        scope_browse::browse(
-            &self.reader.store,
-            &LibraryScopeBrowseRequest {
-                entity: LibraryScopeBrowseEntity::Album,
-                scopes: self.access.scopes(),
-                sort: sort_by(&["name", "artist"]),
-                limit: limit as u32,
-                cursor,
-            },
-        )
-    }
-
-    /// The first album from `letter` on: a cursor for its place in the list.
-    fn album_cursor(&self, letter: &str) -> Option<String> {
-        let from = match letter {
-            DIGITS => return None,
-            OTHER => "{".to_string(),
-            letter => letter.to_ascii_lowercase(),
-        };
-        Some(album_name_cursor(&self.access.scopes(), &from))
+        scope_browse::album_page(&self.reader.store, &self.access.scopes(), cursor, limit)
     }
 
     fn all_albums(&self, parts: &[String]) -> Result<Value, String> {
@@ -433,28 +401,11 @@ impl Lists<'_> {
     }
 
     fn album_letters(&self) -> Result<Vec<Value>, String> {
-        let letters =
-            self.reader
-                .kept_letters(&format!("albums {}", json!(self.access.scopes())), || {
-                    let mut found: Vec<String> = Vec::new();
-                    let mut next = Some(DIGITS.to_string());
-                    while let Some(letter) = next {
-                        let page = self.album_page(self.album_cursor(&letter), 1)?;
-                        // Letters without an album are passed over: the answer names the next one.
-                        let Some(at) = page.albums.first().map(|album| album_letter(&album.name))
-                        else {
-                            break;
-                        };
-                        next = match at.as_str() {
-                            DIGITS => Some("A".to_string()),
-                            "Z" => Some(OTHER.to_string()),
-                            OTHER => None,
-                            letter => Some(((letter.as_bytes()[0] + 1) as char).to_string()),
-                        };
-                        found.push(at);
-                    }
-                    Ok(found)
-                })?;
+        let letters = self
+            .reader
+            .kept_letters(&format!("albums {}", json!(self.access.scopes())), || {
+                scope_browse::album_letters(&self.reader.store, &self.access.scopes())
+            })?;
         Ok(letter_rows("albums", &letters))
     }
 
@@ -462,7 +413,7 @@ impl Lists<'_> {
         let (albums, more) = if letter.is_empty() {
             self.unindexed_albums(offset)?
         } else {
-            let mut cursor = self.album_cursor(letter);
+            let mut cursor = album_letter_cursor(&self.access.scopes(), letter);
             for _ in 0..offset / PAGE {
                 cursor = self.album_page(cursor, PAGE)?.next_cursor;
             }

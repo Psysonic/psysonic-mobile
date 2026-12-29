@@ -19,20 +19,20 @@ use crate::cross_server;
 use crate::dto::{
     local_tracks_max_updated_ms, ArtifactInputDto, EntityUserRatingDto, EntityUserRatingRefDto,
     FactInputDto, LibraryAdvancedSearchRequest, LibraryAdvancedSearchResponse,
-    LibraryAlbumOverlayResolutionDto, LibraryCrossServerSearchResponse, LibraryEntitySourceDto,
-    LibraryLiveSearchRequest, LibraryLiveSearchResponse, LibraryMainstageAlbumsRequest,
-    LibraryMainstageAlbumsResponse, LibraryMostPlayedRequest, LibraryMostPlayedResponse,
-    LibraryResolveAlbumOverlayRequest, LibraryResolveEntitySourcesRequest,
-    LibraryScopeAlbumDetailRequest, LibraryScopeAlbumDetailResponse,
-    LibraryScopeArtistDetailRequest, LibraryScopeArtistDetailResponse, LibraryScopeBrowseRequest,
-    LibraryScopeBrowseResponse, LibraryScopeComposerDetailRequest,
-    LibraryScopeComposerDetailResponse, LibraryScopeListRequest, LibraryScopeSearchRequest,
-    LibraryStatisticsDto, LibraryStatisticsRequest, LibraryTrackDto, LibraryTracksEnvelope,
-    OfflinePathDto, PlaySessionDayDetailDto, PlaySessionHeatmapDayDto, PlaySessionInputDto,
-    PlaySessionOutboxBoundsDto, PlaySessionOutboxRowDto, PlaySessionRecentDayDto,
-    PlaySessionRecentTrackDto, PlaySessionYearBoundsDto, PlaySessionYearRecapDto,
-    PlaySessionYearSummaryDto, PurgeReportDto, ScrobbledTrackDto, ScrobbledTrackMatchDto,
-    SyncJobDto, SyncStateDto, TrackArtifactDto, TrackFactDto, TrackRefDto,
+    LibraryAlbumOverlayResolutionDto, LibraryBrowseLetterDto, LibraryCrossServerSearchResponse,
+    LibraryEntitySourceDto, LibraryLetterList, LibraryLiveSearchRequest, LibraryLiveSearchResponse,
+    LibraryMainstageAlbumsRequest, LibraryMainstageAlbumsResponse, LibraryMostPlayedRequest,
+    LibraryMostPlayedResponse, LibraryResolveAlbumOverlayRequest,
+    LibraryResolveEntitySourcesRequest, LibraryScopeAlbumDetailRequest,
+    LibraryScopeAlbumDetailResponse, LibraryScopeArtistDetailRequest,
+    LibraryScopeArtistDetailResponse, LibraryScopeBrowseRequest, LibraryScopeBrowseResponse,
+    LibraryScopeComposerDetailRequest, LibraryScopeComposerDetailResponse, LibraryScopeListRequest,
+    LibraryScopeSearchRequest, LibraryStatisticsDto, LibraryStatisticsRequest, LibraryTrackDto,
+    LibraryTracksEnvelope, OfflinePathDto, PlaySessionDayDetailDto, PlaySessionHeatmapDayDto,
+    PlaySessionInputDto, PlaySessionOutboxBoundsDto, PlaySessionOutboxRowDto,
+    PlaySessionRecentDayDto, PlaySessionRecentTrackDto, PlaySessionYearBoundsDto,
+    PlaySessionYearRecapDto, PlaySessionYearSummaryDto, PurgeReportDto, ScrobbledTrackDto,
+    ScrobbledTrackMatchDto, SyncJobDto, SyncStateDto, TrackArtifactDto, TrackFactDto, TrackRefDto,
 };
 use crate::live_search;
 use crate::navidrome_native_migration::{
@@ -991,6 +991,34 @@ pub async fn library_scope_browse(
 ) -> Result<LibraryScopeBrowseResponse, String> {
     let store = Arc::clone(&runtime.store);
     library_spawn_blocking(move || crate::scope_browse::browse(&store, &request)).await
+}
+
+/// The letters a long artist or album list opens with in the car, in list order.
+#[tauri::command]
+#[specta::specta]
+pub async fn library_browse_letters(
+    runtime: State<'_, LibraryRuntime>,
+    kind: LibraryLetterList,
+    scopes: Vec<crate::dto::LibraryScopePair>,
+) -> Result<Vec<LibraryBrowseLetterDto>, String> {
+    let store = Arc::clone(&runtime.store);
+    library_spawn_blocking(move || match kind {
+        LibraryLetterList::Artists => Ok(scope_merge::album_artist_letters(&store, &scopes)?
+            .into_iter()
+            .map(|letter| LibraryBrowseLetterDto {
+                letter,
+                cursor: None,
+            })
+            .collect()),
+        LibraryLetterList::Albums => Ok(crate::scope_browse::album_letters(&store, &scopes)?
+            .into_iter()
+            .map(|letter| LibraryBrowseLetterDto {
+                cursor: crate::scope_browse::album_letter_cursor(&scopes, &letter),
+                letter,
+            })
+            .collect()),
+    })
+    .await
 }
 
 #[tauri::command]
