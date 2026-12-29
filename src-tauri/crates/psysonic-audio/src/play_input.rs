@@ -79,6 +79,8 @@ pub(super) struct PlayInputContext<'a> {
     /// `Some(bytes)` when manual-skip onto a pre-chained track reuses bytes
     /// from the chained-info block.
     pub reuse_chained_bytes: Option<(Vec<u8>, Option<bool>)>,
+    /// The listener picked this song, rather than the queue moving on by itself.
+    pub manual: bool,
 }
 
 fn spawn_playback_analysis_bytes(
@@ -241,11 +243,19 @@ async fn open_ranged_or_streaming_input(
     app: &AppHandle,
 ) -> Result<Option<PlayInput>, String> {
     let http_headers = PlaybackHttpHeaders::from_app(app, ctx.server_id);
-    let response = http_headers
-        .apply(ctx.url, audio_http_client(state).get(ctx.url))
-        .send()
+    let mut retry = super::stream::StreamRetry::for_playback(ctx.url, &http_headers);
+    if ctx.manual {
+        retry.shorten_for_a_tap();
+    }
+    let response =
+        super::stream::open_stream(&audio_http_client(state), &mut retry, &http_headers, || {
+            state.generation.load(Ordering::SeqCst) == ctx.gen
+        })
         .await
         .map_err(psysonic_core::log_sanitize::reqwest_error_text)?;
+    let Some(response) = response else {
+        return Ok(None); // superseded
+    };
     if !response.status().is_success() {
         if state.generation.load(Ordering::SeqCst) != ctx.gen {
             return Ok(None); // superseded
@@ -287,7 +297,7 @@ async fn open_ranged_or_streaming_input(
                 .saturating_sub(1)
                 .min((STREAM_FORMAT_SNIFF_PROBE_BYTES - 1) as u64);
             if let Ok(pr) = http_headers
-                .apply(ctx.url, audio_http_client(state).get(ctx.url))
+                .apply(retry.url(), audio_http_client(state).get(retry.url()))
                 .header(reqwest::header::RANGE, format!("bytes=0-{last}"))
                 .send()
                 .await

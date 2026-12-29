@@ -106,11 +106,28 @@ fn matches_known_file(bytes: &[u8], known: &[(usize, &str)]) -> bool {
         .any(|(len, digest)| bytes.len() == *len && format!("{:x}", md5::compute(bytes)) == *digest)
 }
 
+/// A cover that did not come.
+#[derive(Debug)]
+pub struct CoverFetchError {
+    pub message: String,
+    /// The server answered. Without an answer nothing is known about the cover.
+    pub answered: bool,
+}
+
+/// Whether a failure is noted, so the cover is left alone for the next half hour. A phone loses
+/// its connection all the time: covers asked for in a dead spot stayed grey long after it.
+/// Mobile: see MOBILE.md "Deliberate differences".
+pub(crate) fn remember_failure(error: &CoverFetchError, phone: bool) -> bool {
+    error.answered || !phone
+}
+
 /// Outcome of a single fetch attempt: transient errors are worth retrying,
 /// permanent ones (a real 4xx like 404 — the cover simply does not exist) are
 /// not, so we never hammer the server for genuinely-missing art.
 enum FetchAttempt {
     Ok(Vec<u8>),
+    /// No (complete) answer: connection reset, timeout, no network.
+    Unanswered(String),
     Transient(String),
     Permanent(String),
 }
@@ -137,14 +154,14 @@ async fn fetch_cover_once(
         Ok(r) => r,
         // Connection reset / timeout / DNS — transient under server load.
         Err(e) => {
-            return FetchAttempt::Transient(psysonic_core::log_sanitize::reqwest_error_text(e))
+            return FetchAttempt::Unanswered(psysonic_core::log_sanitize::reqwest_error_text(e))
         }
     };
     let status = resp.status();
     if status.is_success() {
         return match resp.bytes().await {
             Ok(b) => FetchAttempt::Ok(b.to_vec()),
-            Err(e) => FetchAttempt::Transient(psysonic_core::log_sanitize::reqwest_error_text(e)),
+            Err(e) => FetchAttempt::Unanswered(psysonic_core::log_sanitize::reqwest_error_text(e)),
         };
     }
     let msg = format!("cover HTTP {status}");
@@ -183,33 +200,76 @@ pub async fn fetch_cover_bytes(
     url: &str,
     registry: Option<&ServerHttpRegistry>,
     server_ref: Option<&str>,
-) -> Result<Vec<u8>, String> {
-    let mut last_err = String::from("cover fetch failed");
+) -> Result<Vec<u8>, CoverFetchError> {
+    let mut last = CoverFetchError {
+        message: String::from("cover fetch failed"),
+        answered: false,
+    };
     for attempt in 0..COVER_FETCH_ATTEMPTS {
-        match fetch_cover_once(client, url, registry, server_ref).await {
+        let (message, answered) = match fetch_cover_once(client, url, registry, server_ref).await {
             FetchAttempt::Ok(bytes) => return Ok(bytes),
-            FetchAttempt::Permanent(e) => return Err(e),
-            FetchAttempt::Transient(e) => {
-                last_err = e;
-                if attempt + 1 < COVER_FETCH_ATTEMPTS {
-                    tokio::time::sleep(Duration::from_millis(
-                        COVER_FETCH_BACKOFF_MS * (attempt as u64 + 1),
-                    ))
-                    .await;
-                }
+            FetchAttempt::Permanent(message) => {
+                return Err(CoverFetchError {
+                    message,
+                    answered: true,
+                })
             }
+            FetchAttempt::Transient(message) => (message, true),
+            FetchAttempt::Unanswered(message) => (message, false),
+        };
+        last = CoverFetchError { message, answered };
+        if attempt + 1 < COVER_FETCH_ATTEMPTS {
+            tokio::time::sleep(Duration::from_millis(
+                COVER_FETCH_BACKOFF_MS * (attempt as u64 + 1),
+            ))
+            .await;
         }
     }
-    Err(last_err)
+    Err(last)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_cover_art_url, cover_http_status_is_transient, is_navidrome_album_placeholder,
-        matches_known_file,
+        build_cover_art_url, cover_http_status_is_transient, fetch_cover_bytes,
+        is_navidrome_album_placeholder, matches_known_file, remember_failure, CoverFetchError,
     };
     use reqwest::StatusCode;
+
+    #[tokio::test]
+    async fn a_server_that_said_no_is_told_from_one_that_said_nothing() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut connection, _) = server.accept().unwrap();
+            let _ = connection.read(&mut [0u8; 1024]);
+            let _ = connection.write_all(
+                b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            );
+        });
+        let client = reqwest::Client::new();
+        let refused = fetch_cover_bytes(&client, &url, None, None).await;
+        assert!(refused.unwrap_err().answered);
+
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", gone.local_addr().unwrap());
+        drop(gone);
+        let silent = fetch_cover_bytes(&client, &url, None, None).await;
+        assert!(!silent.unwrap_err().answered);
+    }
+
+    #[test]
+    fn a_phone_forgets_a_failure_without_an_answer() {
+        let failure = |answered| CoverFetchError {
+            message: String::new(),
+            answered,
+        };
+        assert!(!remember_failure(&failure(false), true));
+        assert!(remember_failure(&failure(true), true));
+        // The desktop notes every failure, as before.
+        assert!(remember_failure(&failure(false), false));
+    }
 
     #[test]
     fn known_file_needs_both_length_and_digest() {

@@ -241,6 +241,7 @@ pub async fn audio_play(
             local_original_verified,
             needs_partial_loudness: gain_inputs.needs_partial_loudness(),
             reuse_chained_bytes,
+            manual,
         },
         &state,
         &app,

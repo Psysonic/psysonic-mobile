@@ -405,7 +405,7 @@ impl CoverCacheState {
                 }
                 Err(err) => {
                     super::ensure_migration_write_allowed(app)?;
-                    log_cover_fetch_failure(app, args, &err);
+                    log_cover_fetch_failure(app, args, &err.message);
                     // Album external fallback (§5): the server had no art but an
                     // external album chain is armed — try apple/lastfm before
                     // recording a miss (OFF during library_bulk).
@@ -423,7 +423,8 @@ impl CoverCacheState {
                     // disc header) that can't use the chain must NOT poison the
                     // dir, or it would suppress the album-page chain later.
                     // Non-album kinds keep the previous behavior.
-                    let write_marker = args.cache_kind != "album" || ext_album_chain_armed(args);
+                    let write_marker = (args.cache_kind != "album" || ext_album_chain_armed(args))
+                        && fetch::remember_failure(&err, cfg!(mobile));
                     if write_marker {
                         let _ = std::fs::create_dir_all(&dir);
                         let _ = std::fs::write(dir.join(COVER_FETCH_FAIL_MARKER), b"1");
@@ -583,8 +584,14 @@ async fn download_cover_payload(
     http_sem: &Semaphore,
     args: &CoverCacheEnsureArgs,
     registry: Option<Arc<psysonic_core::server_http::ServerHttpRegistry>>,
-) -> Result<Vec<u8>, String> {
-    let _permit = http_sem.acquire().await.map_err(|e| e.to_string())?;
+) -> Result<Vec<u8>, fetch::CoverFetchError> {
+    let _permit = http_sem
+        .acquire()
+        .await
+        .map_err(|e| fetch::CoverFetchError {
+            message: e.to_string(),
+            answered: false,
+        })?;
     let fetch_size = if args.tier >= 2000 { 2000 } else { 800 };
     let url = build_cover_art_url(
         &args.rest_base_url,
@@ -607,7 +614,10 @@ async fn download_cover_payload(
         // .fetch-failed marker for artists) can run instead of the caller
         // trying to decode zero bytes.
         if bytes.is_empty() {
-            return Err("cover body empty (no artwork on server)".to_string());
+            return Err(fetch::CoverFetchError {
+                message: "cover body empty (no artwork on server)".to_string(),
+                answered: true,
+            });
         }
         Ok(bytes)
     })

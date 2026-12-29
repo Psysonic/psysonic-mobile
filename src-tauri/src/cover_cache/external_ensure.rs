@@ -130,7 +130,7 @@ pub(super) fn server_placeholder_recheck_due(dir: &Path) -> bool {
 /// album the server has no art for is not fetched on every request.
 pub(super) fn settle_server_placeholder_recheck(
     dir: &Path,
-    download: Result<Vec<u8>, String>,
+    download: Result<Vec<u8>, fetch::CoverFetchError>,
     is_placeholder: impl Fn(&[u8]) -> bool,
 ) -> Option<Vec<u8>> {
     match download {
@@ -456,7 +456,7 @@ pub(super) async fn try_external_fanart(
     let bytes = match fetch::fetch_cover_bytes(client, &img_url, None, None).await {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("[fanart] download failed: {e}"); // transient — don't cache
+            eprintln!("[fanart] download failed: {}", e.message); // transient — don't cache
             return None;
         }
     };
@@ -750,8 +750,12 @@ mod server_placeholder_recheck_tests {
         let dir = album_dir(&root);
         fs::write(dir.join(".server-placeholder"), b"1").unwrap();
         age_file(&dir.join(".server-placeholder"), AN_HOUR_SECS);
+        let offline = crate::cover_cache::fetch::CoverFetchError {
+            message: "offline".to_string(),
+            answered: false,
+        };
 
-        let got = settle_server_placeholder_recheck(&dir, Err("offline".to_string()), is_vinyl);
+        let got = settle_server_placeholder_recheck(&dir, Err(offline), is_vinyl);
 
         assert!(got.is_none());
         assert_eq!(fs::read(tier_path(&dir, 256)).unwrap(), b"stored");

@@ -11,7 +11,10 @@ use crate::stream::TRACK_STREAM_MAX_RECONNECTS;
 /// or the way from Wi-Fi to mobile data, and well within the two minutes a decoder read waits.
 const PHONE_WAITS_MS: [u64; 8] = [200, 1_000, 2_000, 4_000, 8_000, 8_000, 8_000, 8_000];
 
-pub(super) struct StreamRetry {
+/// How many of these waits a song the listener picked gets, about seven seconds.
+const TAP_ATTEMPTS: usize = 4;
+
+pub(crate) struct StreamRetry {
     /// The address in use first, then the server's other ones.
     urls: Vec<String>,
     current: usize,
@@ -24,7 +27,7 @@ pub(super) struct StreamRetry {
 impl StreamRetry {
     /// The desktop keeps its three quick attempts on the one address.
     /// Mobile: see MOBILE.md "Deliberate differences".
-    pub(super) fn for_playback(url: &str, headers: &PlaybackHttpHeaders) -> Self {
+    pub(crate) fn for_playback(url: &str, headers: &PlaybackHttpHeaders) -> Self {
         if cfg!(any(target_os = "ios", target_os = "android")) {
             let mut urls = vec![url.to_string()];
             urls.extend(headers.other_urls(url));
@@ -52,7 +55,7 @@ impl StreamRetry {
         }
     }
 
-    pub(super) fn url(&self) -> &str {
+    pub(crate) fn url(&self) -> &str {
         &self.urls[self.current]
     }
 
@@ -69,6 +72,12 @@ impl StreamRetry {
             .get(reconnect as usize)
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Whoever tapped the song is looking at the screen: tell them after seconds, not after the
+    /// time a tunnel takes.
+    pub(crate) fn shorten_for_a_tap(&mut self) {
+        self.waits.truncate(TAP_ATTEMPTS);
     }
 
     /// The attempt failed: the next one goes to the next address.
@@ -93,5 +102,39 @@ impl StreamRetry {
             .and_then(|value| value.rsplit('/').next())
             .and_then(|total| total.parse::<usize>().ok())
             .is_none_or(|total| total == total_size)
+    }
+}
+
+/// Asks for a song's stream from the start. A song that is due in a dead spot waits for the
+/// connection like one that breaks off, or the queue would race past song after song.
+/// `Ok(None)`: another song was chosen meanwhile. The desktop asks once.
+pub(crate) async fn open_stream(
+    client: &reqwest::Client,
+    retry: &mut StreamRetry,
+    headers: &PlaybackHttpHeaders,
+    wanted: impl Fn() -> bool,
+) -> Result<Option<Response>, reqwest::Error> {
+    let mut attempt = 0;
+    loop {
+        let answer = headers
+            .apply(retry.url(), client.get(retry.url()))
+            .send()
+            .await;
+        let passing = match &answer {
+            Ok(response) => retry.is_passing_failure(response.status()),
+            Err(_) => retry.patient,
+        };
+        if !passing || attempt >= retry.max_reconnects() {
+            return answer.map(Some);
+        }
+        if !wanted() {
+            return Ok(None);
+        }
+        tokio::time::sleep(retry.wait_before(attempt)).await;
+        if !wanted() {
+            return Ok(None);
+        }
+        attempt += 1;
+        retry.next_address();
     }
 }

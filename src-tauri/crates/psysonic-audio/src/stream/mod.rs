@@ -51,7 +51,9 @@ pub(crate) fn container_hint_is_aiff(hint: Option<&str>) -> bool {
 }
 pub(crate) use local_file::LocalFileSource;
 pub(crate) use radio::{radio_download_task, RadioLiveState, RadioSharedFlags};
-pub(crate) use ranged_http::{ranged_download_task, OnDemand, RangedHttpSource};
+pub(crate) use ranged_http::{
+    open_stream, ranged_download_task, OnDemand, RangedHttpSource, StreamRetry,
+};
 pub(crate) use reader::AudioStreamReader;
 pub(crate) use track_stream::track_download_task;
 

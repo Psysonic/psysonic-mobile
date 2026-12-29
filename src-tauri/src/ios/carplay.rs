@@ -338,10 +338,14 @@ pub(crate) fn listen(app: &AppHandle) {
     let ready = app.clone();
     app.listen_any("carplay:ready", move |_| {
         let _ = ready.run_on_main_thread(|| {
-            // Tabs already shown: the web layer was restarted during the drive. Its lists are
-            // new, so the car gets them anew.
-            let shown: Vec<String> =
-                TABS.with(|tabs| tabs.borrow().iter().map(|(node, _)| node.clone()).collect());
+            // Lists already shown: the web layer was restarted during the drive. Its lists are
+            // new, so the car gets the tabs and the opened lists anew.
+            let mut shown: Vec<String> = Vec::new();
+            for lists in [&TABS, &OPENED] {
+                lists.with(|lists| {
+                    shown.extend(lists.borrow().iter().map(|(node, _)| node.clone()));
+                });
+            }
             refresh_lists(&shown);
             resend_pending();
             // A car start connects before the web layer listens: tell it now.
