@@ -165,14 +165,31 @@ pub fn radio_list(access: &CarAccess, covers: &Covers, replies: &Value) -> Resul
 }
 
 /// The tapped station, by its id; rows without one go by their place.
-pub fn station(replies: &Value, index: usize, id: &str) -> Result<Option<Value>, String> {
+pub fn station(
+    access: &CarAccess,
+    covers: &Covers,
+    replies: &Value,
+    index: usize,
+    id: &str,
+) -> Result<Option<Value>, String> {
     let all = stations(replies)?;
     let found = if id.is_empty() {
         all.get(index)
     } else {
         all.iter().find(|(_, station)| station["id"] == id)
     };
-    Ok(found.map(|(_, station)| {
-        json!({ "id": station["id"], "name": station["name"], "url": station["streamUrl"] })
+    Ok(found.map(|(server, station)| {
+        let mut logo = json!({});
+        if let Some(cover) = station["coverArt"].as_str() {
+            covers.picture(&mut logo, access, server, cover);
+        }
+        let mut entry = json!({
+            "id": station["id"], "name": station["name"], "url": station["streamUrl"],
+            "cover": logo["image"].as_str().unwrap_or(""),
+        });
+        if logo["fetch"].is_object() {
+            entry["coverFetch"] = logo["fetch"].take();
+        }
+        entry
     }))
 }

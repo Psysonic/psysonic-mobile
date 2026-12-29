@@ -25,6 +25,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -73,6 +74,21 @@ object PsysonicCarPlayer {
   /** Streams of the queue on the server's other address; read on the loading thread. */
   @Volatile private var otherAddress: Map<String, String> = emptyMap()
   @Volatile private var onOtherAddress = false
+
+  /** Songs whose format Android cannot play (ALAC, APE, …): their stream, asked for as MP3. */
+  private val asMp3 = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+  /** Loads the current song again as MP3 from the server; false when that was tried already. */
+  private fun convert(p: Player): Boolean {
+    val item = p.currentMediaItem?.localConfiguration?.uri?.toString() ?: return false
+    val stream = queue.getOrNull(p.currentMediaItemIndex)?.optString("stream")?.ifEmpty { null }
+    if (radio || stream == null || asMp3.putIfAbsent(item, stream) != null) return false
+    android.util.Log.i(TAG, "format not on this phone, asking for MP3")
+    p.stop()
+    retryPending = true
+    main.post(retry)
+    return true
+  }
 
   // ── Where the queue is, kept for the next start: Android may stop the service at any time.
   private const val PLACE_EVERY_MS = 10_000L
@@ -148,13 +164,17 @@ object PsysonicCarPlayer {
         ResolvingDataSource.Factory(
           DefaultDataSource.Factory(
             ctx.applicationContext,
-            DefaultHttpDataSource.Factory().setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext)),
+            DefaultHttpDataSource.Factory()
+              .setUserAgent(WebSettings.getDefaultUserAgent(ctx.applicationContext))
+              .setContentTypePredicate { it == null || PsysonicRules.mayBeMusic(it) },
           ),
         ) { spec ->
-          val url = spec.uri.toString()
-          val other = if (onOtherAddress) otherAddress[url] else null
-          val at = if (other != null) spec.withUri(Uri.parse(other)) else spec
-          at.withAdditionalHeaders(PsysonicCarSnapshot.headersFor(ctx.applicationContext, other ?: url))
+          val item = spec.uri.toString()
+          val stream = asMp3[item]
+          val url = (stream ?: item).let { if (onOtherAddress) otherAddress[it] ?: it else it }
+          val asked = if (stream != null) PsysonicRules.asMp3(url) else url
+          val at = if (asked != item) spec.withUri(Uri.parse(asked)) else spec
+          at.withAdditionalHeaders(PsysonicCarSnapshot.headersFor(ctx.applicationContext, asked))
         },
       ),
     )
@@ -196,9 +216,16 @@ object PsysonicCarPlayer {
 
     override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) = report()
 
+    /** A known file with a codec the phone lacks plays on without a sound, and without an error. */
+    override fun onTracksChanged(tracks: Tracks) {
+      val p = player ?: return
+      if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) convert(p)
+    }
+
     override fun onPlayerError(error: PlaybackException) {
       android.util.Log.w(TAG, "song failed: ${error.errorCodeName}")
       val p = player ?: return
+      if (PsysonicRules.unplayableFormat(error.errorCode) && convert(p)) return report()
       val status = generateSequence<Throwable>(error) { it.cause }
         .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
       val passing = PsysonicRules.passingFailure(error.errorCode, status)
@@ -254,7 +281,10 @@ object PsysonicCarPlayer {
       appContext?.let { ctx ->
         PsysonicMedia.fetchCarPicture(ctx, fetch) { file ->
           entry.put("cover", file)
-          if (lastTrack === entry && !held) metadata()
+          if (lastTrack === entry && !held) {
+            metadata()
+            PsysonicAutoService.listsChanged(listOf("home"))
+          }
         }
       }
     }
@@ -301,6 +331,7 @@ object PsysonicCarPlayer {
     }.toMap()
     // Away from home the first address would cost its whole timeout on the first song.
     onOtherAddress = entries.first().optString("alt").let { it.isNotEmpty() && PsysonicCarHttp.answers(it) }
+    asMp3.clear()
     queue = entries
     radio = isRadio
     lastTrack = null

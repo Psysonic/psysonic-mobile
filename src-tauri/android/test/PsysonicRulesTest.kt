@@ -169,6 +169,34 @@ class PsysonicRulesTest {
   }
 
   @Test
+  fun aFormatThePhoneCannotPlayIsNotAPassingError() {
+    for (code in listOf(3003, 4001, 4003, 4005)) assertTrue("$code", PsysonicRules.unplayableFormat(code))
+    for (code in listOf(2001, 2004, 1004)) assertFalse("$code", PsysonicRules.unplayableFormat(code))
+  }
+
+  @Test
+  fun aServersErrorTextIsNoMusic() {
+    for (type in listOf("application/json", "application/xml; charset=utf-8", "text/xml", "text/html")) {
+      assertFalse(type, PsysonicRules.mayBeMusic(type))
+    }
+    for (type in listOf("audio/flac", "application/octet-stream", "application/ogg", "application/vnd.apple.mpegurl", "")) {
+      assertTrue(type, PsysonicRules.mayBeMusic(type))
+    }
+  }
+
+  @Test
+  fun theServerIsAskedForMp3InsteadOfTheFormatOfTheSettings() {
+    assertEquals(
+      "https://home.example/rest/stream.view?id=a1&u=user&t=tok&format=mp3&maxBitRate=320",
+      PsysonicRules.asMp3("https://home.example/rest/stream.view?id=a1&maxBitRate=192&format=opus&u=user&t=tok"),
+    )
+    assertEquals(
+      "http://lan.example/rest/stream.view?id=a1&u=user&format=mp3&maxBitRate=320",
+      PsysonicRules.asMp3("http://lan.example/rest/stream.view?id=a1&u=user&format=raw"),
+    )
+  }
+
+  @Test
   fun loadingIsNotReportedAsPlaying() {
     assertEquals(PsysonicRules.Sound.Buffering, PsysonicRules.sound(wanted = true, heard = false))
     assertEquals(PsysonicRules.Sound.Playing, PsysonicRules.sound(wanted = true, heard = true))

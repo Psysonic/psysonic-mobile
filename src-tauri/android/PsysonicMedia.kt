@@ -267,7 +267,14 @@ object PsysonicMedia {
         if (items == null || (fromLibrary && items.isEmpty())) elsewhere() else reply(items, false)
       }
       if (json != null) fetchCarPictures(ctx, node, json)
+      if (json != null && node == "library") readLettersAhead(ctx)
     }
+  }
+
+  /** The letters of a large library take seconds the first time; the core keeps them then. */
+  private fun readLettersAhead(ctx: Context) = carPictureThread.execute {
+    PsysonicCarLibrary.list(ctx, "artists")
+    PsysonicCarLibrary.list(ctx, "albums")
   }
 
   /** Pictures wait in a line of their own: lists and songs go first. */

@@ -147,7 +147,7 @@ pub fn answer(reader: &Reader, data_dir: &Path, name: &str, args: &Value) -> Res
                 "radio" => {
                     let index = parts.first().and_then(|p| p.parse().ok()).unwrap_or(0);
                     let id = parts.get(1).map_or("", String::as_str);
-                    let station = server::station(replies, index, id)?;
+                    let station = server::station(&access, &covers, replies, index, id)?;
                     return Ok(station.map_or(Value::Null, |station| json!({ "station": station })));
                 }
                 _ => songs_of(reader, &access, kind, &parts, args)?,

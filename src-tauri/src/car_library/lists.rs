@@ -339,21 +339,11 @@ impl Lists<'_> {
     }
 
     fn artist_letters(&self) -> Result<Vec<Value>, String> {
-        let letters = self.reader.kept_letters(
-            &format!("artists {}", json!(self.access.scopes())),
-            || {
-                let mut found = Vec::new();
-                let all = std::iter::once(DIGITS.to_string())
-                    .chain(('A'..='Z').map(String::from))
-                    .chain(std::iter::once(OTHER.to_string()));
-                for letter in all {
-                    if !self.artist_page(Some(&letter), 0, 1)?.is_empty() {
-                        found.push(letter);
-                    }
-                }
-                Ok(found)
-            },
-        )?;
+        let letters = self
+            .reader
+            .kept_letters(&format!("artists {}", json!(self.access.scopes())), || {
+                scope_merge::album_artist_letters(&self.reader.store, &self.access.scopes())
+            })?;
         Ok(letter_rows("artists", &letters))
     }
 

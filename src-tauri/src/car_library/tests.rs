@@ -256,6 +256,43 @@ fn a_long_catalogue_opens_by_letter_and_page() {
     }
 }
 
+/// The letters come from a query of their own: it must agree with the lists behind them.
+#[test]
+fn every_letter_shown_has_artists_and_none_is_missing() {
+    let names: Vec<String> = ('A'..='X')
+        .flat_map(|letter| (0..10).map(move |n| format!("{letter}{n}")))
+        .chain(["2 Bands".into(), "The Yard".into(), "Ägypt".into()])
+        .collect();
+    let songs: Vec<Song> = names
+        .iter()
+        .map(|name| Song {
+            id: name,
+            title: "Song",
+            artist: name,
+            album: name,
+            genre: "Rock",
+            no: 1,
+        })
+        .collect();
+    let reader = library(&songs);
+    let whole = json!([{ "serverId": "home.example", "libraryId": null }]);
+    let one = json!([{ "serverId": "home.example", "libraryId": "lib1" }]);
+    for (name, scopes) in [("whole", whole), ("one", one)] {
+        let mut access = access();
+        access["scopes"] = scopes;
+        let dir = DataDir::new(&format!("initials-{name}"), access);
+        let letters = rows_of(&list(&reader, &dir, "artists"));
+        let mut listed = 0;
+        for letter in &letters {
+            let artists = titles(&list(&reader, &dir, letter["node"].as_str().unwrap()));
+            assert!(!artists.is_empty(), "{name}: {letter}");
+            listed += artists.len();
+        }
+        assert_eq!(listed, names.len(), "{name}");
+        assert_eq!(letters.len(), 24 + 3, "{name}");
+    }
+}
+
 #[test]
 fn genres_lead_to_their_albums() {
     let dir = DataDir::new("genres", access());
@@ -336,7 +373,7 @@ fn playlists_and_stations_come_from_the_server() {
 
     let replies = reply(
         json!({ "status": "ok", "internetRadioStations": { "internetRadioStation": [
-        { "id": "r1", "name": "Radio A", "streamUrl": "http://radio.example/a" },
+        { "id": "r1", "name": "Radio A", "streamUrl": "http://radio.example/a", "coverArt": "ra-r1" },
     ] } }),
     );
     let played = ask(
@@ -346,6 +383,8 @@ fn playlists_and_stations_come_from_the_server() {
         json!({ "node": "radio|4|r1", "replies": replies }),
     );
     assert_eq!(played["station"]["url"], "http://radio.example/a");
+    let logo = &played["station"]["coverFetch"]["urls"][0];
+    assert!(logo.as_str().unwrap().contains("id=ra-r1&"));
 
     let refused = json!({ "node": "playlists", "replies": reply(json!({ "status": "failed" })) });
     assert!(answer(&reader, &dir.0, "list", &refused).is_err());

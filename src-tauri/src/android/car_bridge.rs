@@ -5,7 +5,7 @@
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JObject, JString};
@@ -20,29 +20,42 @@ const LIBRARY: &str = "databases/library/library.sqlite";
 
 /// The open reader and the file it reads (device, inode): restoring a backup puts another
 /// file in the same place.
-static READER: Mutex<Option<((u64, u64), Reader)>> = Mutex::new(None);
+static READER: Mutex<Option<((u64, u64), Arc<Reader>)>> = Mutex::new(None);
 
-fn answer(data_dir: &Path, name: &str, args: &Value) -> Result<Value, String> {
-    let mut slot = READER
+fn slot() -> MutexGuard<'static, Option<((u64, u64), Arc<Reader>)>> {
+    READER
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if name == "close" {
-        *slot = None;
-        return Ok(Value::Null);
-    }
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The reader for the file that is there now. The lock is held for opening alone, so a quick
+/// list does not wait for a slow one.
+fn reader(data_dir: &Path) -> Result<Arc<Reader>, String> {
     let path = data_dir.join(LIBRARY);
     let file = std::fs::metadata(&path).map_err(|_| "no library yet".to_string())?;
     let file = (file.dev(), file.ino());
-    if slot.as_ref().is_none_or(|(open, _)| *open != file) {
-        *slot = None;
-        let store = LibraryStore::open_read_only(&path)?;
-        *slot = Some((file, Reader::new(store)));
+    let mut slot = slot();
+    if let Some((open, reader)) = slot.as_ref() {
+        if *open == file {
+            return Ok(reader.clone());
+        }
     }
-    let (_, reader) = slot.as_ref().ok_or("library not open")?;
-    let result = car_library::answer(reader, data_dir, name, args);
+    *slot = None;
+    let reader = Arc::new(Reader::new(LibraryStore::open_read_only(&path)?));
+    *slot = Some((file, reader.clone()));
+    Ok(reader)
+}
+
+fn answer(data_dir: &Path, name: &str, args: &Value) -> Result<Value, String> {
+    if name == "close" {
+        *slot() = None;
+        return Ok(Value::Null);
+    }
+    let reader = reader(data_dir)?;
+    let result = car_library::answer(&reader, data_dir, name, args);
     if result.is_err() {
         // Whatever went wrong with the file, the next question opens it anew.
-        *slot = None;
+        *slot() = None;
     }
     result
 }

@@ -107,6 +107,22 @@ object PsysonicRules {
     else -> false
   }
 
+  /**
+   * Whether the phone lacks the format (Media3's `ERROR_CODE_PARSING_CONTAINER_*` and
+   * `ERROR_CODE_DECOD*`): the app's own engine plays more than Android does.
+   */
+  fun unplayableFormat(errorCode: Int): Boolean = errorCode in setOf(3001, 3003, 4001, 4003, 4004, 4005)
+
+  /** A server without the song answers with a message: that is no format to convert. */
+  fun mayBeMusic(contentType: String): Boolean {
+    val type = contentType.substringBefore(';').trim().lowercase()
+    return !type.startsWith("text/") && type != "application/json" && type != "application/xml"
+  }
+
+  /** The same song from the server as MP3. */
+  fun asMp3(streamUrl: String): String =
+    streamUrl.replace(Regex("&(maxBitRate|format)=[^&]*"), "") + "&format=mp3&maxBitRate=320"
+
   enum class Sound { Playing, Buffering, Paused }
 
   /** What the session shows: `wanted` is the listener's wish, `heard` whether sound comes out. */
