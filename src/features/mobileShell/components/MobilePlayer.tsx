@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useCastModes, useCastQueueView } from '../android/castQueueView';
 import { castCommand, googleCast, useCastState, type GoogleCastState } from '@/features/mobileShell/android/googleCast';
 import {
-  Cast, ChevronDown, ChevronUp, Heart, ListMusic, MicVocal, Moon, MoreHorizontal, Music, Pause, Play, Radio, SlidersHorizontal,
+  Cast, ChevronDown, ChevronUp, Heart, List, ListMusic, MessageSquareQuote, MicVocal, Moon, MoreHorizontal, Music, Pause, Play, Radio, SlidersHorizontal,
   Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Sunrise,
 } from 'lucide-react';
 import {
@@ -43,6 +43,13 @@ import MobileEqSheet from '@/features/mobileShell/components/MobileEqSheet';
 import { eqActive, useEqStore } from '@/store/eqStore';
 import { useViewPlaying, useViewRepeat, useViewShuffle, useViewTrack } from '@/features/hub';
 import MobileHubButton from '@/features/mobileShell/components/MobileHubButton';
+import { holdNativeControls } from '@/features/mobileShell/ios/nativeBars';
+import { usePlayerPanel } from '@/features/mobileShell/ios/usePlayerPanel';
+import { IS_IOS } from '@/lib/util/platform';
+
+/** iOS: like their native twins (`ios/nativeControls.ts`). */
+const LyricsIcon = IS_IOS ? MessageSquareQuote : MicVocal;
+const QueueIcon = IS_IOS ? List : ListMusic;
 
 /** Height of the seek area, plain bar or waveform alike (px). */
 const SEEK_SLOT_PX = 32;
@@ -258,6 +265,8 @@ export default function MobilePlayer() {
   const { delayModalOpen, setDelayModalOpen, playPauseBind } = usePlaybackDelayPress(togglePlay);
   const scheduleRemaining = usePlaybackScheduleRemaining();
   const transportRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const metaRef = useRef<HTMLDivElement>(null);
   const playSlotRef = useRef<HTMLSpanElement>(null);
   const moreWasOpenRef = useRef(false);
   const [sheet, setSheet] = useState<'queue' | 'lyrics' | 'audio' | 'eq' | 'cast' | null>(null);
@@ -277,6 +286,12 @@ export default function MobilePlayer() {
   } | null>(null);
   const [swipeY, setSwipeY] = useState(0);
   const [coverX, setCoverX] = useState(0);
+  // iOS draws the buttons natively: from the start of a pull (`onTouchMove`) until the player is
+  // back in its place, the web ones do.
+  // Only the end of the touch lets go: the finger may go back up and pull again.
+  const [pulling, setPulling] = useState(false);
+  useEffect(() => { holdNativeControls(pulling); }, [pulling]);
+  useEffect(() => () => holdNativeControls(false), []);
 
   const coverRef = usePlaybackTrackCoverRef(currentTrack ?? undefined);
   const { src, cacheKey } = usePlaybackCoverArt(coverRef, 800, {
@@ -319,6 +334,8 @@ export default function MobilePlayer() {
 
   const title = casting && castState.title ? castState.title : currentRadio ? currentRadio.name : currentTrack?.title;
 
+  usePlayerPanel(bodyRef, metaRef, !!title);
+
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const target = e.target as Element;
     // Touches inside the queue/lyrics sheets bubble here through the portal.
@@ -335,8 +352,11 @@ export default function MobilePlayer() {
     const dy = touch.clientY - swipe.y;
     const dx = touch.clientX - swipe.x;
     if (!swipe.axis) {
-      if (dy > SWIPE_START_PX && dy > Math.abs(dx)) swipe.axis = 'down';
-      else if (swipe.onCover && Math.abs(dx) > SWIPE_START_PX && Math.abs(dx) > Math.abs(dy)) swipe.axis = 'side';
+      if (dy > SWIPE_START_PX && dy > Math.abs(dx)) {
+        swipe.axis = 'down';
+        holdNativeControls(true);
+        setPulling(true);
+      } else if (swipe.onCover && Math.abs(dx) > SWIPE_START_PX && Math.abs(dx) > Math.abs(dy)) swipe.axis = 'side';
       else if (Math.abs(dx) > SWIPE_START_PX || dy < -SWIPE_START_PX) {
         swipeRef.current = null;
         return;
@@ -355,7 +375,10 @@ export default function MobilePlayer() {
     swipeRef.current = null;
     // The ref, not state: the last move may not have rendered yet.
     if (swipe?.axis === 'down' && swipe.dy > SWIPE_CLOSE_PX) close();
-    else setSwipeY(0);
+    else {
+      setSwipeY(0);
+      setPulling(false);
+    }
     if (swipe?.axis === 'side') {
       if (swipe.dx <= -SWIPE_SKIP_PX) next();
       else if (swipe.dx >= SWIPE_SKIP_PX) previous();
@@ -401,8 +424,8 @@ export default function MobilePlayer() {
             </div>
           </div>
 
-          <div className="mobile-player__body">
-            <div className="mobile-player__meta">
+          <div className="mobile-player__body" ref={bodyRef}>
+            <div className="mobile-player__meta" ref={metaRef}>
               <div className="mobile-player__meta-text">
                 <TouchMarquee className="mobile-player__title" measureKey={title}>{title}</TouchMarquee>
                 <TouchMarquee className="mobile-player__artist" measureKey={currentTrack?.id}>
@@ -511,7 +534,7 @@ export default function MobilePlayer() {
                 aria-label={t('player.lyrics')}
                 disabled={!!currentRadio}
               >
-                <MicVocal size={22} aria-hidden="true" />
+                <LyricsIcon size={22} aria-hidden="true" />
               </button>
               <MobileHubButton className="mobile-footer-btn" />
               <button
@@ -528,7 +551,7 @@ export default function MobilePlayer() {
                 onClick={() => setSheet('queue')}
                 aria-label={t('queue.title')}
               >
-                <ListMusic size={22} aria-hidden="true" />
+                <QueueIcon size={22} aria-hidden="true" />
               </button>
               {googleCast.isAvailable() && (
                 <button

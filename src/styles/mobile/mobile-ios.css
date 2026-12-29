@@ -1,0 +1,943 @@
+/* ⚠️ iOS territory. Touch shell styles for the iPhone and iPad app only: every selector
+   needs `[data-mobile-os='ios']`, which only the iOS build sets (see `prepareTouchDocument`).
+   Android and the desktop never match. See MOBILE.md.
+
+   Same pages, same order, same theme colours as Android; what differs is the material and
+   the shapes, which follow iOS 26/27 (Liquid Glass): capsules and circles for controls that
+   float, inset grouped lists, floating sheets, and content that fades out under the bars.
+
+   The prefix carries both attributes so these rules outrank `.app-shell[data-mobile-app] .x`
+   in mobile-shell.css without `!important`. */
+
+html[data-mobile-os='ios'][data-mobile-app] {
+  /* Or WebKit enlarges single lines when the phone is turned, and keeps them so. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+
+  /* Controls: 44 px high ones become capsules, taller ones (two-line labels) stay calm. */
+  --ios-control-radius: 22px;
+  /* Inset grouped lists and cards; the cover inside a card is concentric with it. */
+  --ios-group-radius: 26px;
+  --ios-cover-radius: 10px;
+  --ios-thumb-radius: 7px;
+  --ios-sheet-radius: 36px;
+  --ios-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+
+  /* The bars are two capsules here: the tab bar and, above it, the player. */
+  --mobile-bar-gap: 8px;
+  --mobile-bar-inset: 21px;
+  --mobile-tabbar-height: 60px;
+  --mobile-miniplayer-height: 50px;
+  --mobile-folded-height: 50px;
+  --mobile-bottom-edge: max(12px, calc(env(safe-area-inset-bottom, 0px) - 13px));
+
+  /* Liquid Glass: more tint than clear (the iOS 27 default), a bright upper rim and a darker
+     outer edge. The rim is shadow, not a wider blur: see `.mobile-glass` on dropped frames. */
+  --mobile-glass-bg: color-mix(in srgb, var(--bg-elevated, var(--bg-card)) 78%, transparent);
+  --ios-glass-rim:
+    inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.42),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.13),
+    0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  --ios-glass-shadow: var(--ios-glass-rim), 0 8px 26px rgba(0, 0, 0, 0.2);
+  --ios-fill: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  /* On glass: the system's label colour, and the current tab's capsule. */
+  --ios-label: var(--text-primary);
+  --ios-tab-fill: var(--ios-fill);
+}
+
+/* What the system's own glass comes to over the page: a little brighter than it, whatever
+   colour the theme's raised surfaces have. Older WebKit keeps the tint above. */
+@supports (color: light-dark(#fff, #000)) {
+  html[data-mobile-os='ios'][data-mobile-app] {
+    --mobile-glass-bg: light-dark(
+      color-mix(in srgb, color-mix(in srgb, #fff 45%, var(--bg-app)) 82%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--text-primary) 22%, var(--bg-app)) 78%, transparent)
+    );
+    --ios-label: light-dark(#000, #fff);
+    --ios-tab-fill: light-dark(rgba(0, 0, 0, 0.07), color-mix(in srgb, var(--bg-app) 82%, transparent));
+    --ios-glass-rim:
+      inset 0 1px 0.5px -0.5px rgba(255, 255, 255, 0.42),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.13),
+      0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.2));
+    --ios-glass-shadow: var(--ios-glass-rim), 0 8px 26px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.2));
+  }
+}
+
+@media (prefers-contrast: more) {
+  html[data-mobile-os='ios'][data-mobile-app] {
+    --mobile-glass-bg: var(--bg-elevated, var(--bg-card));
+    --mobile-row-border: color-mix(in srgb, var(--text-primary) 28%, transparent);
+    --ios-glass-rim: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 55%, transparent);
+  }
+}
+
+/* ─── Glass ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-glass,
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-browse-header__top .btn
+) {
+  border: none;
+  box-shadow: var(--ios-glass-shadow);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-browse-header__top .btn
+) {
+  border-radius: 50%;
+  transition: transform 0.35s var(--ios-spring);
+}
+
+/* Glass swells under the finger. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn:not(.mobile-round-btn--flag),
+  .mobile-back-pill,
+  .mobile-browse-header__top .btn
+):active {
+  transform: scale(1.12);
+}
+
+/* On a sheet the button lies on an opaque surface: a fill, no floating shadow. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet .mobile-round-btn {
+  background: var(--ios-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* ─── Back button: the chevron alone in a circle; its label stays for VoiceOver ─── */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-back-pill {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-back-pill svg {
+  width: 24px;
+  height: 24px;
+  margin-left: -2px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-back-pill span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ─── Scroll edges: content fades out under floating controls, no bar behind them ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-back-bar, .mobile-album__top) {
+  margin-inline: calc(-1 * var(--space-4));
+  padding: 4px var(--space-4) 14px;
+  background: linear-gradient(to bottom, var(--bg-app) 20%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-back-bar {
+  margin-bottom: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow'] .main-content {
+  position: relative;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow']:not([data-mobile-player]) .main-content::before,
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow']:not([data-mobile-player]) .main-content::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  z-index: 19;
+  pointer-events: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow']:not([data-mobile-player]) .main-content::before {
+  top: env(safe-area-inset-top, 0px);
+  height: 10px;
+  background: linear-gradient(to bottom, var(--bg-app), transparent);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow']:not([data-mobile-player]) .main-content::after {
+  bottom: 0;
+  height: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height));
+  background: linear-gradient(to top, var(--bg-app) 10%, transparent);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:not([data-mobile-bars='collapsed']):has(.mobile-miniplayer) .app-shell[data-layout='narrow']:not([data-mobile-player]) .main-content::after {
+  height: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-bar-gap) + var(--mobile-miniplayer-height));
+}
+
+/* ─── Tab bar: one capsule, the selection glides from tab to tab ─── */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar {
+  left: var(--mobile-bar-inset);
+  right: var(--mobile-bar-inset);
+  pointer-events: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs {
+  --ios-tab: 0;
+  position: relative;
+  flex: none;
+  width: 100%;
+  padding: 4px;
+  border-radius: 30px;
+  pointer-events: auto;
+  overflow: hidden;
+  transition: width var(--mobile-bars-motion);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-miniplayer) .mobile-tabbar__tabs {
+  border-radius: 30px;
+  box-shadow: var(--ios-glass-shadow);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs:has(> :nth-child(2).is-active) { --ios-tab: 1; }
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs:has(> :nth-child(3).is-active) { --ios-tab: 2; }
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs:has(> :nth-child(4).is-active) { --ios-tab: 3; }
+
+/* Five equal tabs inside the 4 px padding. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 5);
+  border-radius: 26px;
+  background: var(--ios-tab-fill);
+  opacity: 0;
+  transform: translateX(calc(var(--ios-tab) * 100%));
+  transition: transform 0.45s cubic-bezier(0.25, 1.2, 0.4, 1), opacity 0.2s;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs:has(> .is-active)::before {
+  opacity: 1;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tab {
+  flex: 1 1 0;
+  height: 100%;
+  border-radius: 26px;
+  color: var(--ios-label);
+  transition: flex-grow var(--mobile-bars-motion), opacity 0.2s;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tab.is-active {
+  background: none;
+  color: var(--accent);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__badge {
+  border-radius: 9px;
+}
+
+/* ─── Player: its own capsule above the tab bar ─── */
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow'] .mobile-miniplayer {
+  left: var(--mobile-bar-inset);
+  right: var(--mobile-bar-inset);
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-bar-gap));
+  padding: 0 6px 0 8px;
+  border-radius: 25px;
+  box-shadow: var(--ios-glass-shadow);
+  transition: bottom var(--mobile-bars-motion), left var(--mobile-bars-motion);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__cover {
+  width: 34px;
+  height: 34px;
+  margin-left: 4px;
+  border-radius: 8px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__progress {
+  left: 25px;
+  right: 25px;
+}
+
+/* ─── Folded while scrolling down: the current tab as a circle, the player beside it ─── */
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar {
+  height: var(--mobile-folded-height);
+  opacity: 1;
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar__tabs {
+  width: var(--mobile-folded-height);
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar__tabs::before {
+  opacity: 0;
+}
+
+/* Outside the tabs (settings, help) none is current: the first one stands in. */
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar__tabs:has(> .is-active) > .mobile-tabbar__tab:not(.is-active),
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar__tabs:not(:has(> .is-active)) > .mobile-tabbar__tab:not(:first-child) {
+  flex-grow: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* The name stays for VoiceOver. */
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer) .mobile-tabbar__tab > span:not(.mobile-tabbar__badge, .mobile-tabbar__live-dot) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed'] .app-shell[data-layout='narrow'] .mobile-miniplayer {
+  left: calc(var(--mobile-bar-inset) + var(--mobile-folded-height) + var(--mobile-bar-gap));
+  bottom: var(--mobile-bottom-edge);
+}
+
+/* ─── Native bars (iOS 26 and later) ───
+   UIKit draws both bars in the system's own glass over the page (`ios/nativeBars.ts`). The web
+   ones keep their place, unseen: they tell when something covers them. Over every state of
+   theirs, the folded one too. */
+html[data-mobile-os='ios'][data-mobile-app][data-native-bars] :is(.mobile-tabbar, .mobile-miniplayer) {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-native-bars] :is(.mobile-tabbar__tabs, .mobile-miniplayer) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* The floating buttons with a native twin (`ios/nativeControls.ts`). */
+html[data-mobile-os='ios'][data-mobile-app] [data-native-control] {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* Where the native tabs are (`placeTabs`): long names get more room there. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(1).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(1) {
+  --tab-left: var(--tab-1-left);
+  --tab-width: var(--tab-1-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(2).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(2) {
+  --tab-left: var(--tab-2-left);
+  --tab-width: var(--tab-2-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(3).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(3) {
+  --tab-left: var(--tab-3-left);
+  --tab-width: var(--tab-3-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(4).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(4) {
+  --tab-left: var(--tab-4-left);
+  --tab-width: var(--tab-4-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> :nth-child(5).is-active)::before,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places] > :nth-child(5) {
+  --tab-left: var(--tab-5-left);
+  --tab-width: var(--tab-5-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:not([data-mobile-bars='collapsed']:has(.mobile-miniplayer)) .mobile-tabbar__tabs[data-native-places] > .mobile-tabbar__tab {
+  position: absolute;
+  top: 0;
+  left: var(--tab-left);
+  width: var(--tab-width);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-tabbar__tabs[data-native-places]:has(> .is-active)::before {
+  left: 0;
+  width: var(--tab-width);
+  transform: translateX(var(--tab-left));
+}
+
+/* ─── The web twins ───
+   They take over under a sheet, under a menu that lies on them and while the player is pulled
+   down: the same shapes, places and strokes as the native ones, so nothing jumps. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-player__footer
+) {
+  background: var(--mobile-glass-bg);
+  box-shadow: var(--ios-glass-shadow);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__close {
+  border-radius: 50%;
+}
+
+/* One capsule from the first button to the last. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__footer {
+  justify-content: space-between;
+  border-radius: 25px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__footer:has([data-native-control]) {
+  background: none;
+  box-shadow: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-footer-btn,
+  .mobile-miniplayer .mobile-icon-btn,
+  .mobile-miniplayer__title
+):not(.is-active, .is-casting, .mobile-round-btn--flag, .mobile-sheet *) {
+  color: var(--ios-label);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__text {
+  gap: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__title {
+  font-size: 15px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-miniplayer__subtitle:not(.is-hub) {
+  color: color-mix(in srgb, var(--ios-label) 75%, transparent);
+}
+
+/* This arrow fills less of its box than the others. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-download-btn > .lucide-arrow-down {
+  width: 28px;
+  height: 28px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-round-btn,
+  .mobile-back-pill,
+  .mobile-player__close,
+  .mobile-player__options-btn,
+  .mobile-footer-btn,
+  .mobile-tabbar__tab
+) > svg {
+  stroke-width: 1.75;
+}
+
+/* Sideways there is no safe area above: the round close button keeps clear of the edge. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-player__top {
+    margin-top: 10px;
+  }
+}
+
+/* ─── Type: iOS large title; section names in sentence case ─── */
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-mobile] .page-title,
+html[data-mobile-os='ios'][data-mobile-app] .mobile-large-title {
+  font-size: 34px;
+  line-height: 41px;
+  letter-spacing: 0.2px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .queue-touch-label,
+  .settings-touch .settings-group-title,
+  .touch-cache__title,
+  .mobile-share-sheet__label,
+  .mobile-source-section__title,
+  .mobile-orbit-form__label,
+  .analytics-touch__name,
+  .mobile-search-section-label,
+  .hero-eyebrow
+) {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .hero-eyebrow {
+  font-size: 13px;
+}
+
+/* The title lies on the card's glass bar, not on the picture: theme text, no shadow. */
+html[data-mobile-os='ios'][data-mobile-app] .app-shell[data-layout='narrow'] .hero-title {
+  color: var(--text-primary);
+  text-shadow: none;
+}
+
+/* ─── Buttons, chips and fields: capsules ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .btn,
+  .hero-play-btn,
+  .mobile-pill-btn,
+  .mobile-chip,
+  .mobile-chip-row .btn,
+  .mainstage-inpage-toolbar .btn,
+  .mobile-action-sheet__btn,
+  .mobile-album__btn,
+  .mobile-orbit-room__primary,
+  .mobile-orbit-form__submit,
+  .mobile-playlist-edit__save,
+  .mobile-detail-sheet__actions .btn,
+  .mp-filter-btn,
+  .artist-ext-link,
+  .mobile-server-chip,
+  .hub-control-pill,
+  .queue-undo-bar,
+  .queue-undo-bar__btn,
+  .mobile-player__format,
+  .mobile-player__options-btn,
+  .album-card-new-badge
+) {
+  border-radius: 25px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] #login-connect-btn {
+  border-radius: 25px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .hero-actions-mobile .album-icon-btn,
+  .mobile-icon-btn,
+  .mobile-footer-btn,
+  .mobile-player__play,
+  .mobile-track__check,
+  .queue-touch-header__menu-btn
+) {
+  border-radius: 50%;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-pill-btn,
+  .mobile-chip,
+  .btn,
+  .mobile-album__btn,
+  .mobile-action-sheet__btn,
+  .mobile-player__play,
+  .mobile-icon-btn,
+  .mobile-footer-btn
+) {
+  transition: transform 0.3s var(--ios-spring), opacity 0.2s;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-pill-btn,
+  .mobile-chip,
+  .btn,
+  .mobile-album__btn,
+  .mobile-action-sheet__btn,
+  .mobile-player__play,
+  .mobile-icon-btn,
+  .mobile-footer-btn
+):active:not(:disabled) {
+  transform: scale(0.95);
+  opacity: 0.75;
+}
+
+/* They take over from their native twins (`ios/nativeControls.ts`): there at once, not faded in. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-player__play,
+  .mobile-footer-btn,
+  .mobile-browse-header__top .btn
+) {
+  transition: transform 0.3s var(--ios-spring);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-player__play {
+  box-shadow: none;
+}
+
+/* Chips lie on the page, not over it: a plain fill without an outline. */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-chip-row .btn,
+  .mainstage-inpage-toolbar .btn,
+  .artist-ext-link
+) {
+  border-color: transparent;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-search-field,
+  .settings-search--touch .settings-search-input,
+  .help-search,
+  .mobile-add-songs__search
+) {
+  min-height: 44px;
+  border-radius: var(--ios-control-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .input {
+  border-radius: 14px;
+}
+
+/* ─── Segmented controls ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-segmented, .touch-cache__seg) {
+  padding: 3px;
+  border-radius: var(--ios-control-radius);
+  background: var(--ios-fill);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-segmented__item,
+  .touch-cache__seg button,
+  .mobile-transition-bar__toggle
+) {
+  border-radius: 19px;
+}
+
+/* ─── Switches: the wide iOS 26 switch with a capsule knob ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-switch, .toggle-switch) {
+  width: 63px;
+  height: 28px;
+  border-radius: 14px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .toggle-track {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .toggle-switch input:checked + .toggle-track {
+  background: var(--accent);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-switch__thumb,
+html[data-mobile-os='ios'][data-mobile-app] .toggle-track::before {
+  top: 2px;
+  left: 2px;
+  width: 37px;
+  height: 24px;
+  border-radius: 12px;
+  transition: transform 0.35s var(--ios-spring);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-switch[aria-checked='true'] .mobile-switch__thumb,
+html[data-mobile-os='ios'][data-mobile-app] .toggle-switch input:checked + .toggle-track::before {
+  transform: translateX(22px);
+}
+
+/* ─── Lists: inset groups, separators from the label on ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-list-group,
+  .mobile-server-card,
+  .mobile-quick-card,
+  .mobile-form-group,
+  .mobile-downloads__list,
+  .mobile-radio-list,
+  .mobile-share-sheet__tracks,
+  .mobile-orbit-help__section,
+  .mobile-orbit-form__tip,
+  .mobile-artist-bio__card,
+  .mobile-artist-bio__hint,
+  .analytics-touch__group,
+  .shared-server__list,
+  .settings-touch-server,
+  .settings-touch-group,
+  .settings-touch .settings-group,
+  .settings-touch .settings-card.user-row,
+  .hub-device-list--touch .hub-device-row
+) {
+  border-radius: var(--ios-group-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-quick-card {
+  border: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-quick-card__icon, .mobile-server-card__icon) {
+  border-radius: 50%;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .settings-touch-row {
+  min-height: 52px;
+  padding-inline: 16px;
+  font-size: 17px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .settings-touch-row + .settings-touch-row::before {
+  left: 58px;
+  right: 16px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .settings-touch-row__icon {
+  border-radius: 8px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-list-row {
+  position: relative;
+  border-bottom: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-list-group .mobile-list-row {
+  padding-inline: 16px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-list-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  border-bottom: 1px solid var(--mobile-row-border);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-list-row:not(:last-child):has(> .mobile-list-row__icon)::after {
+  left: 52px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-list-row--plain:not(:last-child):has(> .mobile-list-row__icon)::after {
+  left: 42px;
+  right: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] button.mobile-list-row:active:not(:disabled) {
+  background: var(--ios-fill);
+}
+
+/* ─── Covers ─── */
+html[data-mobile-os='ios'][data-mobile-app]:not([data-square-corners]) :is(
+  .album-card-cover,
+  .mobile-detail-sheet__cover,
+  .mobile-playlist-edit__cover
+) {
+  border-radius: var(--ios-cover-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-player__cover, .mobile-album__cover) {
+  border-radius: 14px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:not([data-square-corners]) :is(
+  .mobile-track__cover,
+  .mobile-track [class*='cover-thumb'],
+  .mobile-share-cover,
+  .mobile-share-track__cover,
+  .mobile-radio-cover,
+  .mobile-live-row__cover,
+  .queue-touch-now__cover
+) {
+  border-radius: var(--ios-thumb-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .hero,
+  .hero-placeholder,
+  .hero-bg-image,
+  .hero-overlay,
+  .hero-bg-clip,
+  .hero-cover-mobile,
+  .mobile-artist__hero
+) {
+  border-radius: var(--ios-group-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .hero-content {
+  border-radius: 0 0 var(--ios-group-radius) var(--ios-group-radius);
+}
+
+/* ─── Sheets ─── */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet {
+  border-radius: var(--ios-sheet-radius) var(--ios-sheet-radius) 0 0;
+}
+
+/* A sheet that is not full height floats clear of the screen's edges. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet:not(.mobile-sheet--tall, .mobile-sheet--queue) {
+  width: calc(100% - 16px);
+  margin: 0 8px 8px;
+  padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - 8px));
+  border-radius: var(--ios-sheet-radius);
+  box-shadow: var(--ios-glass-rim), 0 -8px 40px var(--mobile-sheet-shadow-color);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__grabber {
+  width: 36px;
+  margin-bottom: 6px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__header {
+  padding: 6px 16px 10px 24px;
+}
+
+/* Sideways, sheets stay clear of the Dynamic Island and do not run across the whole screen. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet-backdrop {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet {
+    max-width: 720px;
+  }
+}
+
+/* ─── Sheets over the sideways player: a panel in its right column (`usePlayerPanel.ts`) ───
+ * From below the title to the bottom edge; cover, title and close button stay in view. */
+@media (orientation: landscape) {
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) {
+    --mobile-scrim: rgba(0, 0, 0, 0.2);
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet-backdrop {
+    box-sizing: border-box;
+    padding:
+      calc(var(--player-panel-top, 4px) + 8px)
+      max(env(safe-area-inset-right, 0px), calc(var(--player-panel-right, 24px) - 12px))
+      max(env(safe-area-inset-bottom, 0px), 10px)
+      max(env(safe-area-inset-left, 0px), calc(var(--player-panel-left, 24px) - 12px));
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet.mobile-sheet {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding-bottom: 0;
+    overflow: hidden;
+    border-radius: var(--ios-sheet-radius);
+    box-shadow: var(--ios-glass-rim), 0 8px 40px var(--mobile-sheet-shadow-color);
+  }
+
+  /* The "more" menu too, down to its button. */
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .context-menu {
+    inset:
+      calc(var(--player-panel-top, 4px) + 8px)
+      max(env(safe-area-inset-right, 0px), calc(var(--player-panel-right, 24px) - 12px))
+      calc(env(safe-area-inset-bottom, 0px) + 70px)
+      auto !important;
+    max-height: none !important;
+  }
+
+  /* The column is as narrow as the phone held upright: the queue head stacks as it does there. */
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .queue-panel--touch .queue-touch-header {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  /* Lists and the equalizer need the column's whole height. */
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet-backdrop:has(> :is(.mobile-sheet--queue, .mobile-sheet--tall, .mobile-eq-sheet)) {
+    padding-top: 10px !important;
+  }
+}
+
+/* ─── Menus: glass, icons in front, separators only between groups ─── */
+html[data-mobile-os='ios'][data-mobile-app] :is(.context-menu, .queue-touch-menu) {
+  border: none;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--bg-elevated, var(--bg-card)) 88%, transparent);
+  box-shadow: var(--ios-glass-rim), 0 16px 48px rgba(0, 0, 0, 0.32);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-touch-menu {
+  padding-block: 8px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .app-shell .context-menu {
+  padding-block: 8px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .context-menu-item,
+  .context-menu-rating-row,
+  .queue-touch-menu__item
+) {
+  min-height: 44px;
+  padding-inline: 22px;
+  gap: 14px;
+  border-bottom: none;
+  font-size: 17px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(.context-menu-item, .context-menu-rating-row) {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .context-menu-item--submenu > svg.lucide-chevron-right {
+  order: 1;
+  margin-left: auto !important;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .context-menu-item--submenu > .context-submenu {
+  order: 2;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .context-menu-divider {
+  height: 1px;
+  margin: 8px 22px;
+  background: var(--mobile-row-border);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .context-submenu {
+  border-radius: 16px;
+}
+
+/* ─── Undo bar: above the bars. Over a sheet or the player there are none ─── */
+html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-bar-gap));
+  transition: bottom var(--mobile-bars-motion);
+}
+
+html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-miniplayer):has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-tabbar-height) + var(--mobile-miniplayer-height) + 2 * var(--mobile-bar-gap));
+}
+
+html[data-mobile-os='ios'][data-mobile-app][data-mobile-bars='collapsed']:has(.mobile-miniplayer):has(.mobile-tabbar):not(:has(.mobile-sheet-backdrop, .mobile-player)) .queue-undo-bar {
+  bottom: calc(var(--mobile-bottom-edge) + var(--mobile-folded-height) + var(--mobile-bar-gap));
+}
+
+/* ─── Multi-selection ─── */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-selection-header {
+  left: var(--mobile-bar-inset);
+  right: var(--mobile-bar-inset);
+  border-radius: 26px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-selection-bar {
+  left: var(--mobile-bar-inset);
+  right: var(--mobile-bar-inset);
+  border-radius: 30px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-swipe-track::before,
+html[data-mobile-os='ios'][data-mobile-app] :is(
+  .mobile-track.is-selected,
+  .mobile-track--lifted,
+  .is-reorder-lifted
+) {
+  border-radius: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-mobile-os='ios'][data-mobile-app] :is(
+    .mobile-round-btn,
+    .mobile-back-pill,
+    .mobile-browse-header__top .btn,
+    .mobile-pill-btn,
+    .mobile-chip,
+    .btn,
+    .mobile-album__btn,
+    .mobile-action-sheet__btn,
+    .mobile-player__play,
+    .mobile-icon-btn,
+    .mobile-footer-btn
+  ):active {
+    transform: none;
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app] :is(.mobile-switch__thumb, .mobile-tabbar__tab) {
+    transition: none;
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app] :is(.toggle-track, .mobile-tabbar__tabs)::before {
+    transition: none;
+  }
+}
