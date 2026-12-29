@@ -105,19 +105,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Phones: a streaming quality for mobile data
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls), suggested by arkra**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), suggested by arkra**
 
 * **Settings → Audio → Streaming quality** has a bitrate and format of its own for mobile data. It applies from the next song on; downloads keep the original quality. Navidrome only.
 
 ### Android Auto: your whole library with the app closed
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * When Android Auto starts Psysonic by itself, artists, albums, genres, the Start tab, playlists, radio stations and voice search all work. Music that plays in the car carries on in the app at the same position.
 
 ### Android Auto and CarPlay: long lists by letter
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * Libraries with more than 200 artists or albums open with a list of letters, so every entry can be reached. Before, the list ended after 200.
 
@@ -198,51 +198,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Phones and TV: no more stutter on a slow connection
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by malachi**
 
 * Songs no longer break up into short pieces. Psysonic loads enough first, then the song plays through. On a very slow connection, expect a longer wait at the start.
 * On phones, the next song is loaded ahead as soon as the playing one is complete.
 
 ### Phones: a dead spot no longer skips through the queue
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * Without a connection, the song waits and carries on where it stopped once the network is back. The next song waits as well, and Pause ends the wait. Covers that were missing appear afterwards.
 
 ### Phones: quick switch between a server's two addresses
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls), reported by moldavia**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by moldavia**
 
 * When you leave or join your home network, Psysonic finds the address that works within seconds, and the playing song goes on.
 
 ### Android Auto and CarPlay: lists no longer stay empty
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls), reported by Fetta**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by Fetta**
 
 * When the server is slow or silent, the car shows the last list or a message with a row to try again. The Start tab opens faster and no longer reloads with every song.
 * Android Auto shows when a song is loading or cannot be played.
 
 ### iPhone: the player is right after iOS reloaded the app
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * When iOS reloads Psysonic in the background, the player shows the song that is playing, and Pause works right away. Before, the first tap started the song over.
 
 ### Phones: favorite radio stations play on tap
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * A tap on a station in **Favorites** plays it, another tap stops it. Before, there was no way to start it there.
 
 ### Phones: import themes and backups
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls), reported by VirtualWolf**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by VirtualWolf**
 
 * Importing a theme from a .zip file works on Android and iOS. On iOS, full and library backups can be imported as well.
 
 ### Android TV: Play carries on after a dead spot
 
-**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls)**
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107)**
 
 * After a pause while a song was waiting for data, Play goes on where the song stood instead of starting it over. The player shows when a song is loading.
 
