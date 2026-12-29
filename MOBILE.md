@@ -5,17 +5,25 @@ Android. Its `main` branch is **not** part of the main Psysonic repository: Psys
 (`Psysonic/psysonic`) is merged into it at regular intervals, and the mobile apps are built from
 here. Below, plain `main` means Psysonic `main`; this repository's branch is "mobile `main`".
 
-## Who works here
+## Where to contribute
 
-Only **Psychotoxical** and **cucadmuh**. Pull requests from anyone else are closed with a
-pointer to the main repository.
+Anyone can open a pull request. Choose the repository based on what the change affects:
+
+- **Mobile-specific changes** go to this repository's `main`: touch layouts and gestures,
+  iOS or Android integrations, and fixes for behaviour specific to mobile devices.
+- **Shared features and fixes, and desktop-only changes**, go to
+  [Psysonic `main`](https://github.com/Psysonic/psysonic), even if the issue was first noticed
+  on mobile. Scope is determined by the behaviour affected, not by which files change.
+- **Changes with both shared and mobile-specific parts** start with a PR for the shared part
+  in Psysonic. If you also open a PR here for the mobile adaptation, link the upstream PR so
+  reviewers can see what it depends on.
+
+Once a change lands in Psysonic `main`, mobile maintainers bring it in through the regular
+[sync PRs](#keeping-up-with-main) and adapt it for the touch UI or native integrations where
+needed. Contributors do not need to submit the shared change twice.
 
 Every change reaches mobile `main` through a pull request: one branch per topic, merged by a
-human. Merges of Psysonic `main` come as pull requests too and keep their merge commit.
-
-**Want to contribute a feature?** Please open it against
-[Psysonic main](https://github.com/Psysonic/psysonic). Everything that lands there reaches the
-mobile apps with the next merge, so desktop, iOS and Android stay in step.
+maintainer. Sync PRs keep their merge commits.
 
 ## Map: whose code is where
 
