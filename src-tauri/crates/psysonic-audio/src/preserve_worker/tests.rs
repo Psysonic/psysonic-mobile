@@ -179,7 +179,7 @@ fn permanent_offload_keeps_blocking_reads_off_the_callback() {
         marker: -0.75,
     };
     let (mut offload, _handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
     wait_for_control(&control, |state| state.read_entered);
 
     let started = Instant::now();
@@ -205,7 +205,7 @@ fn pending_seek_mutes_old_pcm_and_commits_a_fresh_ring() {
         marker: -0.75,
     };
     let (mut offload, handle, delivery_gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
     let target = Duration::from_secs(2);
     let prepare = std::thread::spawn(move || {
         handle.prepare_seek(target, Duration::ZERO, Duration::from_secs(1))
@@ -238,7 +238,7 @@ fn timeout_cancels_only_a_seek_the_worker_has_not_started() {
         marker: -0.75,
     };
     let (offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
     wait_for_control(&control, |state| state.read_entered);
 
     assert!(handle
@@ -269,7 +269,7 @@ fn an_in_flight_seek_finishes_after_the_soft_timeout() {
         marker: -0.75,
     };
     let (_offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
     let prepare = std::thread::spawn(move || {
         handle.prepare_seek(
             Duration::from_secs(2),
@@ -299,7 +299,8 @@ fn permanent_seek_prefills_through_preserve_pitch_dsp() {
         control: Arc::new((Mutex::new(ControlledState::default()), Condvar::new())),
         marker: 0.25,
     };
-    let (mut offload, handle, _gate) = PreserveOffload::spawn_permanent(source, atomics, 1_000, 1);
+    let (mut offload, handle, _gate) =
+        PreserveOffload::spawn_permanent(source, atomics, 1_000, 1, None);
     let target = Duration::from_secs(2);
 
     assert!(handle
@@ -330,7 +331,7 @@ fn permanent_offload_keeps_only_the_latest_seek() {
         marker: -0.75,
     };
     let (mut offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     let first_handle = handle.clone();
     let first = std::thread::spawn(move || {
@@ -393,7 +394,7 @@ fn stale_commit_does_not_discard_the_latest_prepared_ring() {
         marker: -0.75,
     };
     let (mut offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     let first_target = Duration::from_secs(1);
     let first = handle
@@ -422,7 +423,7 @@ fn commit_accepts_the_f32_rounded_position_from_rodio() {
         marker: -0.75,
     };
     let (mut offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     // Pair measured in #1657: the seek was prepared at the first position, and
     // rodio's `Speed::try_seek` handed the commit the second one.
@@ -453,7 +454,7 @@ fn commit_accepts_the_f32_rounded_position_on_long_tracks() {
         marker: -0.75,
     };
     let (mut offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     // Above 2^16 s an f32 step is 7.8125 ms, so the round-trip drifts by 3.9 ms here.
     let prepared_at = Duration::from_secs_f64(70_000.003_9);
@@ -483,7 +484,7 @@ fn dropping_a_blocked_permanent_offload_never_joins_the_worker() {
         marker: -0.75,
     };
     let (offload, _handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
     wait_for_control(&control, |state| state.read_entered);
 
     let started = Instant::now();
@@ -509,7 +510,7 @@ fn failed_seek_commits_a_fresh_rollback_ring() {
         marker: -0.75,
     };
     let (mut offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     let deadline = Instant::now() + Duration::from_secs(1);
     while offload.pop().is_none() {
@@ -547,7 +548,7 @@ fn worker_failure_releases_a_newer_soft_timed_out_seek() {
         marker: -0.75,
     };
     let (_offload, handle, _gate) =
-        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1);
+        PreserveOffload::spawn_permanent(source, PlaybackRateAtomics::new(), 1_000, 1, None);
 
     let first_handle = handle.clone();
     let first = std::thread::spawn(move || {

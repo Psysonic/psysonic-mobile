@@ -118,6 +118,7 @@ pub(crate) async fn try_resume_after_device_change(
                     mp4_probe_gate: None,
                     // A file on disk cannot be superseded mid-read.
                     superseded: None,
+                    cushion: None,
                 }
             }
             Err(e) => {

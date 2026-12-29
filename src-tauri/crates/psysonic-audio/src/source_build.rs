@@ -427,7 +427,7 @@ async fn build_source_from_play_input(
             random_access,
             mp4_probe_gate,
             superseded,
-            ..
+            cushion,
         } => {
             if let Some(gate) = mp4_probe_gate.as_ref() {
                 super::stream::wait_for_ranged_mp4_probe_ready(gate).await?;
@@ -460,18 +460,20 @@ async fn build_source_from_play_input(
                 target_channels,
                 None,
                 download_control.is_some(),
+                cushion,
             )
         }
         PlayInput::Streaming {
             reader,
             format_hint: stream_hint,
             superseded,
+            cushion,
             ..
         } => {
             is_seekable = false;
             let decoder = tokio::task::spawn_blocking(move || {
                 SizedDecoder::new_streaming(
-                    Box::new(reader),
+                    reader,
                     stream_hint.as_deref(),
                     "track-stream",
                     false,
@@ -497,6 +499,7 @@ async fn build_source_from_play_input(
                 // waits up to its timeout for data on a slow line, and in the callback that
                 // stalled the whole mixer. The delivery gate replaces the armed gate.
                 true,
+                cushion,
             )
         }
     }?;

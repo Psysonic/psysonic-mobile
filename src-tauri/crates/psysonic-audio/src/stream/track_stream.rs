@@ -134,6 +134,8 @@ pub(crate) async fn track_download_task(
     analysis_seed_hold: Option<AnalysisSeedHoldGuard>,
     http_headers: PlaybackHttpHeaders,
     playback_armed: Arc<AtomicBool>,
+    // All bytes handed to the reader so far.
+    received: Arc<AtomicU64>,
 ) {
     let done = download_control.done.clone();
     let mut downloaded: u64 = 0;
@@ -309,6 +311,7 @@ pub(crate) async fn track_download_task(
                     }
                     offset += pushed;
                     downloaded += pushed as u64;
+                    received.store(downloaded, Ordering::Relaxed);
                     if consumer_active {
                         maybe_arm_stream_playback(downloaded, &playback_armed);
                     }

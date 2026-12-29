@@ -217,6 +217,21 @@ pub(in crate::analysis_runtime) async fn analysis_backfill_download<R: tauri::Ru
     url: &str,
     max_bytes: usize,
 ) -> Result<AnalysisBackfillDownload, AnalysisBackfillJobError> {
+    // Phones: a song that loads for the listener goes first.
+    psysonic_core::song_line::beside_songs(|waited| {
+        backfill_download(app, server_id, track_id, url, max_bytes, waited)
+    })
+    .await
+}
+
+async fn backfill_download<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    server_id: &str,
+    track_id: &str,
+    url: &str,
+    max_bytes: usize,
+    waited: bool,
+) -> Result<AnalysisBackfillDownload, AnalysisBackfillJobError> {
     let operation_generation = next_trusted_generation();
     let registry = app
         .try_state::<Arc<ServerHttpRegistry>>()
@@ -249,6 +264,15 @@ pub(in crate::analysis_runtime) async fn analysis_backfill_download<R: tauri::Ru
         }
         Err(error) => return Err(error),
     };
+
+    // The song may have been loaded, and analysed from those bytes, while this waited for the line.
+    if waited
+        && (analysis_revision_in_cpu_pipeline(server_id, track_id, &trusted)
+            || !crate::track_analysis_plan::plan_track_analysis(app, server_id, track_id, &trusted)
+                .any())
+    {
+        return Err(AnalysisBackfillJobError::Superseded);
+    }
 
     let fetch_started = std::time::Instant::now();
     if raw_supported {

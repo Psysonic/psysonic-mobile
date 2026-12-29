@@ -125,6 +125,7 @@ fn resolve_cached_play_input(engine: &AudioEngine, url: &str) -> Option<PlayInpu
             mp4_probe_gate: None,
             // A file on disk cannot be superseded mid-read.
             superseded: None,
+            cushion: None,
         });
     }
 

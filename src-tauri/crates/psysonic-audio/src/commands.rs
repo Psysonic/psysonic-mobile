@@ -819,6 +819,9 @@ pub async fn audio_chain_preload(
     }
 
     let snapshot = PreloadSnapshot::capture(&state);
+    if !crate::preload_commands::wait_before_chain_fetch(&state, snapshot, &url).await {
+        return Ok(());
+    }
 
     // Fetch bytes — use preload cache if available, otherwise HTTP.
     let (data, retained_local_original_verified): (Vec<u8>, Option<bool>) = {

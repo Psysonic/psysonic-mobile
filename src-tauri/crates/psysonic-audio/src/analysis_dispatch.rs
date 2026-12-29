@@ -323,16 +323,18 @@ pub(crate) async fn dispatch_track_analysis_bytes(
                         return Ok(provenance);
                     }
                     trusted_fetch_permit = Some(permit);
-                    match psysonic_analysis::raw_probe::fetch_trusted_original_bytes(
-                        &client,
-                        registry.as_deref(),
-                        Some(server_id).filter(|s| !s.is_empty()),
-                        stream_url.unwrap_or_default(),
-                        &trusted,
-                        max_http_fetch_bytes_for_dispatch(),
-                    )
-                    .await
-                    {
+                    // Phones: a song that loads for the listener goes first.
+                    let original = psysonic_core::song_line::beside_songs(|_| {
+                        psysonic_analysis::raw_probe::fetch_trusted_original_bytes(
+                            &client,
+                            registry.as_deref(),
+                            Some(server_id).filter(|s| !s.is_empty()),
+                            stream_url.unwrap_or_default(),
+                            &trusted,
+                            max_http_fetch_bytes_for_dispatch(),
+                        )
+                    });
+                    match original.await {
                         Some(original) => (original, false),
                         None => {
                             if bytes.len() > max {
