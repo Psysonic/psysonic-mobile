@@ -11,6 +11,7 @@ import {
   playbackCacheKeyForTrack,
   preparePausedRestoreOnStartup,
   seedQueueResolver,
+  setIsAudioPaused,
   setSeekFallbackVisualTarget,
   startupQueueSettled,
   submitTrackScrobble,
@@ -64,14 +65,20 @@ export function applyCarHandover(handover: CarHandover): void {
   const player = usePlayerStore.getState();
   const serverId = target.serverId ?? useAuthStore.getState().activeServerId;
   const oneServer = !!serverId && handover.tracks.every(track => (track.serverId ?? serverId) === serverId);
-  if (!handover.playing && !player.isPlaying && oneServer) {
-    // Paused in the car: load the queue paused at its spot, as a paused startup restore
-    // does; playing it to pause it after was heard from 0:00 for a moment.
+  if (!player.isPlaying && oneServer) {
+    // As the app's own restored queue: the engine loads the song at its spot. `playTrack` moves
+    // there only after the start, which a stream that just opened refuses; it started over then.
     seedQueueResolver(serverId, handover.tracks);
     bindQueueServerId(serverId);
     const queueItems = toQueueItemRefs(serverId, handover.tracks);
     usePlayerStore.setState({ queueItems, queueIndex: handover.index, currentTrack: target, currentTime: atSeconds });
-    preparePausedRestoreOnStartup(target, queueItems, handover.index, atSeconds);
+    if (handover.playing) {
+      // The engine may hold the song restored at the app's start.
+      setIsAudioPaused(false);
+      usePlayerStore.getState().resume();
+    } else {
+      preparePausedRestoreOnStartup(target, queueItems, handover.index, atSeconds);
+    }
     return;
   }
   // The start position rides on the seek target, which `playTrack` starts the track at.

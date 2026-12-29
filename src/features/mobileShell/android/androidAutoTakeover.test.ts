@@ -24,6 +24,7 @@ describe('taking the car player over', () => {
   const finish = vi.fn();
   const pause = vi.fn();
   const playTrack = vi.fn();
+  const resume = vi.fn();
   const playRadio = vi.fn();
   const offer = (handover: object) => {
     (window as unknown as { PsysonicAndroidMedia?: object }).PsysonicAndroidMedia = {
@@ -37,7 +38,7 @@ describe('taking the car player over', () => {
     vi.clearAllMocks();
     resetAllStores();
     progress(0);
-    usePlayerStore.setState({ playTrack, playRadio, pause, isPlaying: false } as never);
+    usePlayerStore.setState({ playTrack, resume, playRadio, pause, isPlaying: false } as never);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -47,7 +48,7 @@ describe('taking the car player over', () => {
   it('lets the car player go only once the app is heard', async () => {
     offer({ tracks, index: 1, positionSecs: 42, playing: true, played: [] });
     takeOverCarPlayer();
-    expect(playTrack).toHaveBeenCalled();
+    expect(resume).toHaveBeenCalled();
     usePlayerStore.setState({ isPlaying: true, currentTrack: tracks[1] } as never);
     progress(42, true);
     await vi.advanceTimersByTimeAsync(2000);

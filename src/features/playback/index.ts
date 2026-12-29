@@ -64,6 +64,7 @@ export { retryOwedServerPlays, setupOwedServerPlays } from './store/owedServerPl
 export { useOwedServerPlaysStore } from './store/owedServerPlaysStore';
 export { startupQueueSettled } from './store/startupQueueSettled';
 export { preparePausedRestoreOnStartup } from './store/pausedRestorePrepare';
+export { setIsAudioPaused } from './store/engineState';
 export { toQueueItemRefs } from './store/queueItemRef';
 export { setSeekFallbackVisualTarget } from './store/seekFallbackState';
 export { bindQueueServerId } from './utils/playback/playbackServer';
