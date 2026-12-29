@@ -1,4 +1,4 @@
-import { usePlayerStore } from '@/features/playback';
+import { playbackWanted, usePlayerStore } from '@/features/playback';
 import { hubRemoteVolumeFixed, useHubRemote } from './useHubRemote';
 
 /**
@@ -15,7 +15,7 @@ export function useViewTrack() {
 
 export function useViewPlaying() {
   const remote = useHubRemote();
-  const local = usePlayerStore(s => s.isPlaying);
+  const local = usePlayerStore(playbackWanted);
   return remote ? remote.state.playing === true : local;
 }
 

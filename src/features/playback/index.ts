@@ -57,6 +57,7 @@ export { default as SongInfoRows } from './components/SongInfoRows';
 /** Touch shell: lock screen, car lists, Android Auto snapshot, infinite queue on gapless. */
 export { topUpInfiniteQueueAhead } from './store/nextAction';
 export { RADIO_STARTING_EVENT } from './store/radioPlayer';
+export { playbackWanted } from './store/playbackWanted';
 export { usePlaybackAlternativeStore } from './store/playbackAlternativeStore';
 export { fetchGenreTracksForPlayback } from './utils/playback/genreBrowsePlayback';
 export { resolvePlaybackUrl } from './utils/playback/resolvePlaybackUrl';

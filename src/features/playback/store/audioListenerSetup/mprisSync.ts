@@ -6,7 +6,8 @@ import { coverArtUrlForMpris, radioCoverUrlForMpris } from '@/cover/integrations
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { getPlaybackProgressSnapshot, subscribePlaybackProgress } from '@/features/playback/store/playbackProgress';
 import { ownedEntityKey } from '@/lib/util/ownedEntityKey';
-import { IS_ANDROID, IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { IS_MOBILE_SHELL } from '@/lib/util/platform';
+import { playbackWanted } from '@/features/playback/store/playbackWanted';
 
 /**
  * MPRIS / OS media-controls sync. Whenever the current track, playback state,
@@ -21,14 +22,15 @@ export function setupMprisSync(): () => void {
   let lastMprisPositionUpdate = 0;
   /** Position last told to the OS while paused; a seek away from it is told again. */
   let pausedPositionSent: number | null = null;
-  /** Android: whether the song told last was waiting for data. */
+  /** Mobile: whether the song told last was waiting for data. */
   let prevBuffering = false;
 
   mprisSetVolume(prevVolume).catch(() => {});
 
   const unsubMpris = usePlayerStore.subscribe((state) => {
-    const { currentTrack, currentRadio, isPlaying, volume } = state;
-    const buffering = IS_ANDROID && isPlaying && !currentRadio && state.isPlaybackBuffering;
+    const { currentTrack, currentRadio, volume } = state;
+    const isPlaying = playbackWanted(state);
+    const buffering = IS_MOBILE_SHELL && isPlaying && !currentRadio && state.isPlaybackBuffering;
 
     if (volume !== prevVolume) {
       prevVolume = volume;
@@ -117,8 +119,9 @@ export function setupMprisSync(): () => void {
     }
   });
   const unsubMprisProgress = subscribePlaybackProgress(({ currentTime }) => {
-    const { currentRadio, isPlaying } = usePlayerStore.getState();
-    if (currentRadio) return;
+    const state = usePlayerStore.getState();
+    if (state.currentRadio) return;
+    const isPlaying = playbackWanted(state);
     if (!isPlaying) {
       // A seek while paused: the lock screen's bar jumped back to where the pause began.
       if (pausedPositionSent !== null && Math.abs(currentTime - pausedPositionSent) < 1) return;

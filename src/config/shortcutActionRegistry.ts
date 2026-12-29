@@ -5,6 +5,7 @@ import { openMiniPlayer } from '@/lib/api/miniPlayer';
 import { audioStop } from '@/lib/api/audio';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import i18n from '@/lib/i18n';
+import { playbackWanted } from '@/features/playback/store/playbackWanted';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { usePreviewStore } from '@/features/playback/store/previewStore';
 import { skipToNextAlbum, skipToPreviousAlbum } from '@/features/playback/store/albumSkip';
@@ -45,7 +46,7 @@ export const SHORTCUT_ACTION_REGISTRY = {
     runInMiniWindow: false,
     run: ({ previewPolicy }) => withPreviewPolicy('play', { navigate: () => {}, previewPolicy }, () => {
       const state = usePlayerStore.getState();
-      if (!state.isPlaying) state.resume();
+      if (!playbackWanted(state)) state.resume();
     }),
     cli: { verb: 'play', description: 'play' },
   },
@@ -54,7 +55,7 @@ export const SHORTCUT_ACTION_REGISTRY = {
     runInMiniWindow: false,
     run: ({ previewPolicy }) => withPreviewPolicy('pause', { navigate: () => {}, previewPolicy }, () => {
       const state = usePlayerStore.getState();
-      if (state.isPlaying) state.pause();
+      if (playbackWanted(state)) state.pause();
     }),
     cli: { verb: 'pause', description: 'pause' },
   },
