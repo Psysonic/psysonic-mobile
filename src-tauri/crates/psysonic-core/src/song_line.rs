@@ -19,6 +19,11 @@ pub fn watch(wanted: fn() -> bool) {
     let _ = WANTED.set(wanted);
 }
 
+/// Whether a song needs the line right now.
+pub fn is_wanted() -> bool {
+    WANTED.get().is_some_and(|wanted| wanted())
+}
+
 /// Waits until no song needs the line. `true`: it had to wait.
 pub async fn until_free() -> bool {
     match WANTED.get() {

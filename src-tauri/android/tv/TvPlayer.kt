@@ -534,7 +534,7 @@ object TvPlayer {
     // AutoDJ fetches earlier: the next song's analysis (a few seconds) must be done before
     // the plan is asked at 45 s, so its quiet head counts.
     val preloadAt = if (a.transition == "autodj") 75.0 else a.crossfadeSecs + 35
-    if (preloaded != next && remaining < preloadAt) {
+    if (preloaded != next && remaining < preloadAt && !TvHotCache.isLoading(server.forItem(nextSong.serverId), nextSong)) {
       preloaded = next
       val args = withAnalysis(JSONObject(), next)
         .put("url", TvHotCache.urlFor(server.forItem(nextSong.serverId), nextSong))
@@ -629,8 +629,17 @@ object TvPlayer {
     if (s.index + 1 >= s.queue.size) return
     val server = server ?: return
     prefetchedFor = s.index
-    TvHotCache.prefetch(server, s.queue, s.index)
+    TvHotCache.prefetch(server, s.queue, s.index, ::lineWanted) { song, ahead ->
+      _state.value.let { TvSideLoad.isAhead(it.queue, it.index, song.id, ahead) }
+    }
   }
+
+  /** The gapless chain fetches the next song itself. */
+  @Volatile private var chaining = false
+
+  /** Whether the playing or the next song needs the line, as the audio core sees it. */
+  private fun lineWanted(): Boolean =
+    chaining || runCatching { TvCore.call("lineWanted") == true }.getOrDefault(false)
 
   /** Gapless: in the last 30 s, hands the next song to the engine once. */
   private fun maybeChainNext() {
@@ -641,8 +650,11 @@ object TvPlayer {
     if (next >= s.queue.size || chained == next || remaining <= 0 || remaining >= 30 || s.buffering) return
     val server = server ?: return
     val song = s.queue[next]
+    // On its way into the hot cache: chained from there, not fetched twice.
+    if (TvHotCache.isLoading(server.forItem(song.serverId), song)) return
     chained = next
     scope.launch {
+      chaining = true
       runCatching {
         TvCore.call(
           "chain",
@@ -651,6 +663,7 @@ object TvPlayer {
             .put("duration", song.duration),
         )
       }.onFailure { chained = -1 }
+      chaining = false
     }
   }
 

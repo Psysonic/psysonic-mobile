@@ -106,8 +106,23 @@ object TvHotCache {
     }
   }
 
-  /** Fetches the songs after [index] that are not cached yet, one at a time. */
-  fun prefetch(server: TvServer, queue: List<TvSong>, index: Int) {
+  /** The file being fetched right now. */
+  @Volatile private var loading: File? = null
+
+  /** Whether [song] is on its way into the cache at this moment. */
+  fun isLoading(server: TvServer, song: TvSong): Boolean = loading.let { it != null && it == fileOf(server.id, song.id) }
+
+  /**
+   * Fetches the songs after [index] that are not cached yet, one at a time, while no song needs
+   * the line ([lineWanted]). A song [isAhead] no longer names is left out.
+   */
+  fun prefetch(
+    server: TvServer,
+    queue: List<TvSong>,
+    index: Int,
+    lineWanted: () -> Boolean,
+    isAhead: (TvSong, Int) -> Boolean,
+  ) {
     if (!_enabled.value) return
     val ahead = queue.drop(index + 1).take(AHEAD)
     if (ahead.isEmpty()) return
@@ -121,14 +136,21 @@ object TvHotCache {
           val at = server.forItem(song.serverId)
           val file = fileOf(at.id, song.id) ?: continue
           if (file.isFile && file.length() > 0) continue
-          fetch(TvSubsonic.streamUrl(at, song), file)
+          TvSideLoad(lineWanted).run({ _enabled.value && isAhead(song, AHEAD) }) { stop ->
+            loading = file
+            try {
+              fetch(TvSubsonic.streamUrl(at, song), file, stop)
+            } finally {
+              loading = null
+            }
+          }
         }
         evict(keep)
       }
     }
   }
 
-  private fun fetch(url: String, file: File) {
+  private fun fetch(url: String, file: File, stop: () -> Boolean) {
     val part = File(file.parentFile, file.name + ".part")
     val conn = URL(url).openConnection() as HttpURLConnection
     try {
@@ -141,7 +163,11 @@ object TvHotCache {
         android.util.Log.w("PsysonicTv", "hot cache: not audio ($type), not kept")
         return
       }
-      val written = conn.inputStream.use { input -> part.outputStream().use { input.copyTo(it, 64 * 1024) } }
+      val written = conn.inputStream.use { input -> part.outputStream().use { TvSideLoad.copy(input, it, stop) } }
+      if (written < 0) {
+        part.delete()
+        return
+      }
       if (!TvRules.cacheable(status, type, conn.contentLengthLong, written)) {
         android.util.Log.w("PsysonicTv", "hot cache: incomplete ($written of ${conn.contentLengthLong} bytes), not kept")
         part.delete()
