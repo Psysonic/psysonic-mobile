@@ -160,6 +160,8 @@ export const nl = {
   lastfmSignOutQuestion: 'Beluisterde nummers gaan dan niet meer naar Last.fm.',
   lastfmFailed: 'Last.fm antwoordt niet. Controleer de internetverbinding van de tv.',
   lastfmRetry: 'Opnieuw proberen',
+  groupScrobbling: 'Scrobbelen',
+  excludedEmpty: 'Kies ‘{{label}}’ op de pagina van een artiest.',
   hubWhereApps: 'Desktop of telefoon',
   hubWhereAppsPath: 'Instellingen › Hub › Tv aanmelden',
   hubWhereWeb: 'Hub-web',

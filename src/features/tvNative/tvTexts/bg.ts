@@ -160,6 +160,8 @@ export const bg = {
   lastfmSignOutQuestion: 'Слушаните песни вече няма да се изпращат към Last.fm.',
   lastfmFailed: 'Last.fm не отговаря. Проверете интернет връзката на телевизора.',
   lastfmRetry: 'Опитай отново',
+  groupScrobbling: 'Скроблване',
+  excludedEmpty: 'На страницата на изпълнител изберете „{{label}}“.',
   hubWhereApps: 'Компютър или телефон',
   hubWhereAppsPath: 'Настройки › Хъб › Свържи телевизор',
   hubWhereWeb: 'Уеб хъб',

@@ -160,6 +160,8 @@ export const zh = {
   lastfmSignOutQuestion: '听过的歌曲将不再发送到 Last.fm。',
   lastfmFailed: 'Last.fm 没有响应。请检查电视的网络连接。',
   lastfmRetry: '重试',
+  groupScrobbling: 'Scrobble',
+  excludedEmpty: '在艺术家页面选择“{{label}}”。',
   hubWhereApps: '电脑或手机',
   hubWhereAppsPath: '设置 › 中心 › 登录电视',
   hubWhereWeb: '中心网页',

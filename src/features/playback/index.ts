@@ -84,7 +84,7 @@ export {
 export { getLocalPlaybackActions, remotePlayback, type RemotePlayback } from './remotePlaybackPort';
 export { getQueueTracksView } from './store/queueTrackView';
 export { usePlayerBarAnchoredPopover } from './hooks/usePlayerBarAnchoredPopover';
-export { onPlaySessionRecorded } from './store/playSessionRecorded';
+export { emitPlaySessionRecorded, onPlaySessionRecorded } from './store/playSessionRecorded';
 
 export { addToCastQueue, registerCastQueueAdd, registerCastTrackSelection, selectCastTrack } from './store/castTrackSelection';
 

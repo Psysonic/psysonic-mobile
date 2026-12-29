@@ -20,6 +20,7 @@ import { usePrivateModeStore } from '@/features/privateMode';
 import { useOwedServerPlaysStore } from '@/features/playback';
 import { setActiveServerReachable } from '@/lib/network/activeServerReachability';
 import { useAuthStore } from '@/store/authStore';
+import { useScrobbleExclusionStore } from '@/store/scrobbleExclusionStore';
 import { resetAllStores } from '@/test/helpers/storeReset';
 import { installTvPlays, tvPlayed } from './tvPlays';
 
@@ -43,6 +44,7 @@ describe('tvPlays', () => {
     vi.setSystemTime(NOW);
     resetAllStores();
     usePrivateModeStore.setState({ active: false });
+    useScrobbleExclusionStore.setState({ artists: [], alsoOnServer: false });
     apiForServer.mockReset().mockResolvedValue({});
     probe.mockReset().mockResolvedValue({ ok: true });
     dispatchScrobble.mockClear();
@@ -76,6 +78,22 @@ describe('tvPlays', () => {
     expect(dispatchScrobble).toHaveBeenCalledWith({
       title: 'Song', artist: 'Band', album: 'Album', duration: 200, timestamp: STARTED,
     });
+  });
+
+  it('holds an excluded artist back from the server only when asked', async () => {
+    useScrobbleExclusionStore.setState({ artists: ['Band'], alsoOnServer: false });
+    tvPlayed(heard);
+    await pass(0);
+    expect(sent()).toHaveLength(1);
+    useScrobbleExclusionStore.setState({ alsoOnServer: true });
+    tvPlayed({ ...heard, trackId: 't2', artist: 'Band & Gast', artists: ['Band', 'Gast'] });
+    await pass(0);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('names the single artists the server knows', () => {
+    tvPlayed({ ...heard, artist: 'Band & Gast', artists: ['Band', 'Gast'] });
+    expect(dispatchScrobble).toHaveBeenCalledWith(expect.objectContaining({ artist: 'Band & Gast', artists: ['Band', 'Gast'] }));
   });
 
   it('keeps songs heard while the server is away and sends them once it is back', async () => {

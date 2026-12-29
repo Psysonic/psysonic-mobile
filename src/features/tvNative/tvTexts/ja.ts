@@ -160,6 +160,8 @@ export const ja = {
   lastfmSignOutQuestion: '聴いた曲は Last.fm に送信されなくなります。',
   lastfmFailed: 'Last.fm が応答しません。テレビのインターネット接続を確認してください。',
   lastfmRetry: '再試行',
+  groupScrobbling: 'Scrobble',
+  excludedEmpty: 'アーティストのページで「{{label}}」を選びます。',
   hubWhereApps: 'デスクトップまたはスマートフォン',
   hubWhereAppsPath: '設定 › ハブ › テレビを登録',
   hubWhereWeb: 'ハブ Web',

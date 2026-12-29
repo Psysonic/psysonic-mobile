@@ -160,6 +160,8 @@ export const de = {
   lastfmSignOutQuestion: 'Gehörte Titel gehen dann nicht mehr an Last.fm.',
   lastfmFailed: 'Last.fm antwortet nicht. Prüfe die Internetverbindung des Fernsehers.',
   lastfmRetry: 'Erneut versuchen',
+  groupScrobbling: 'Scrobbeln',
+  excludedEmpty: 'Auf der Künstlerseite „{{label}}“ wählen.',
   hubWhereApps: 'Desktop oder Handy',
   hubWhereAppsPath: 'Einstellungen › Hub › Fernseher anmelden',
   hubWhereWeb: 'Hub-Web',

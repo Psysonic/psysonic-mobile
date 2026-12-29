@@ -160,6 +160,8 @@ export const uk = {
   lastfmSignOutQuestion: 'Прослухані пісні більше не надсилатимуться до Last.fm.',
   lastfmFailed: 'Last.fm не відповідає. Перевірте підключення телевізора до інтернету.',
   lastfmRetry: 'Спробувати ще раз',
+  groupScrobbling: 'Скробблінг',
+  excludedEmpty: 'На сторінці виконавця виберіть «{{label}}».',
   hubWhereApps: 'Комп’ютер або телефон',
   hubWhereAppsPath: 'Налаштування › Хаб › Підключити телевізор',
   hubWhereWeb: 'Веб-хаб',

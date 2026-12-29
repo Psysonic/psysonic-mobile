@@ -160,6 +160,8 @@ export const en = {
   lastfmSignOutQuestion: 'Songs you hear will no longer be sent to Last.fm.',
   lastfmFailed: 'Last.fm is not answering. Check the TV’s internet connection.',
   lastfmRetry: 'Try again',
+  groupScrobbling: 'Scrobbling',
+  excludedEmpty: 'Choose “{{label}}” on an artist’s page.',
   hubWhereApps: 'Desktop or phone',
   hubWhereAppsPath: 'Settings › Hub › Sign in a TV',
   hubWhereWeb: 'Hub web',

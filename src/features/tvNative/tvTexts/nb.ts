@@ -160,6 +160,8 @@ export const nb = {
   lastfmSignOutQuestion: 'Sanger du hører, sendes ikke lenger til Last.fm.',
   lastfmFailed: 'Last.fm svarer ikke. Sjekk internettforbindelsen til TV-en.',
   lastfmRetry: 'Prøv igjen',
+  groupScrobbling: 'Scrobbling',
+  excludedEmpty: 'Velg «{{label}}» på siden til en artist.',
   hubWhereApps: 'Datamaskin eller telefon',
   hubWhereAppsPath: 'Innstillinger › Hub › Logg inn TV',
   hubWhereWeb: 'Hub-web',

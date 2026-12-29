@@ -95,6 +95,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Right-click an artist and choose **Don’t Scrobble**: their plays no longer go to Last.fm, ListenBrainz, your hub or any other service in the **Music Network**, neither as scrobble nor as Now Playing. Plays still waiting to be sent are dropped too, and importing a listening history into the hub leaves them out; what was already sent stays. The statistics on this device keep counting.
 * **Music Network → Excluded artists** lists them, with a way back for each. A switch there holds their plays back from your music server as well.
 
+### Android TV: scrobble to your hub
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#110](https://github.com/Psysonic/psysonic-mobile/pull/110)**
+
+* **Settings → Hub → Scrobble here** adds what you hear on the TV to the shared statistics of all your devices. It is off by default and asks before earlier listens go along. Listens made while the hub is away are sent later.
+* **Don’t Scrobble** on an artist's page keeps their plays from your hub and Last.fm. **Settings → Scrobbling** lists these artists, with a way back for each and a switch for your music server.
+
 ### iPhone and iPad: Liquid Glass
 
 **By [@psyabit](https://github.com/psyabit), mobile PR [#106](https://github.com/Psysonic/psysonic-mobile/pull/106)**

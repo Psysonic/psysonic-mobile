@@ -8,6 +8,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,13 +78,14 @@ import org.json.JSONObject
  * a few more entries are easier to find than a setting filed where it does not belong.
  */
 private enum class TvSettingsGroup {
-  Server, Hub, Lastfm, Playback, Lyrics, Personal, About;
+  Server, Hub, Lastfm, Scrobbling, Playback, Lyrics, Personal, About;
 
   val label: String
     get() = when (this) {
       Server -> TvText.groupServer
       Hub -> TvText.groupHub
       Lastfm -> TvLastfmInfo.NAME
+      Scrobbling -> TvText.groupScrobbling
       Playback -> TvText.groupPlayback
       Lyrics -> TvText.groupLyrics
       Personal -> TvText.groupPersonal
@@ -100,7 +103,8 @@ private data class TvChoice(val id: String, val label: String, val note: String,
 
 /** A sheet open over the page: a choice for a row, or a question before an action. */
 private sealed class TvSheet {
-  class Choice(val title: String, val choices: List<TvChoice>, val current: String, val onPick: (String) -> Unit) : TvSheet()
+  /** [current]: the choice in force; null for a list of actions, none of which is one. */
+  class Choice(val title: String, val choices: List<TvChoice>, val current: String?, val onPick: (String) -> Unit) : TvSheet()
   /** On/off switches that stay open while switching (the lyrics sources). */
   class Toggles(val title: String, val note: String) : TvSheet()
   /** Transitions: the choice stays open, crossfade adds its length below. */
@@ -111,6 +115,8 @@ private sealed class TvSheet {
   /** The player's "Mehr": [goTo] (to the artist, to the album) above the sound [rows]. */
   class More(val rows: List<TvChoice>, val goTo: List<TvGoTo> = emptyList(), val onOpen: (String) -> Unit) : TvSheet()
   class Confirm(val title: String, val text: String, val action: String, val danger: Boolean = false, val onConfirm: () -> Unit) : TvSheet()
+  /** Whether the hub gets the [count] listens from before too: both answers are fine. */
+  class TakeOver(val count: Int, val onAnswer: (Boolean) -> Unit) : TvSheet()
   /** What the hub is and where to get it (draft C). */
   object HubInfo : TvSheet()
   /** The Last.fm sign-in as a QR code for the phone. */
@@ -302,10 +308,11 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
   val lastfmEntry = remember { FocusRequester() }
 
   // The hub row follows sign-in and connection; a closed sign-in page looks again at once.
-  LaunchedEffect(hubKick) {
+  LaunchedEffect(hubKick, group == TvSettingsGroup.Hub) {
     while (true) {
       runCatching { web.call("hubState") as? JSONObject }.getOrNull()?.let(::tvHubInfoOf)?.let { hub = it }
-      delay(5_000)
+      // Just switched on, the hub's answer and the question about earlier listens show soon.
+      delay(if (group == TvSettingsGroup.Hub) 2_000 else 5_000)
     }
   }
 
@@ -376,6 +383,13 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
       delay(2_000)
     }
   }
+
+  var excluded by remember { mutableStateOf<TvExcluded?>(null) }
+  /** Changes or reads the excluded artists; the answer is the new state. */
+  suspend fun askExcluded(call: String, args: JSONObject = JSONObject()) {
+    tvExcludedOf(runCatching { web.call(call, args) as? JSONObject }.getOrNull())?.let { excluded = it }
+  }
+  LaunchedEffect(group) { if (group == TvSettingsGroup.Scrobbling) askExcluded("excludedArtists") }
 
   /** A question or a next choice, asked from the right column: it replaces what stands there. */
   fun ask(next: TvSheet) {
@@ -592,6 +606,38 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
               }
               // Before sign-in the name the TV will give itself, not the web side's default.
               if (h != null) TvSettingRow(TvText.hubDeviceName, "", value = if (h.signedIn) h.deviceName else tvHubDeviceName(context), onLeft = FocusRequester.Default, modifier = Modifier.plain())
+              val scrobble = h?.scrobble
+              if (h != null && h.signedIn && scrobble != null) {
+                val scrobbleFocus = remember { FocusRequester() }
+                /** Shown at once; the hub's answer follows with the next look. */
+                fun send(call: String, args: JSONObject, next: TvHubScrobble) {
+                  hub = h.copy(scrobble = next)
+                  scope.launch {
+                    runCatching { web.call(call, args) }
+                    hubKick++
+                  }
+                }
+                TvSettingRow(
+                  TvText.scrobbleHere, scrobble.noteText, onLeft = FocusRequester.Default, switchOn = scrobble.on,
+                  modifier = Modifier.focusRequester(scrobbleFocus).plain(),
+                ) { send("hubScrobble", JSONObject().put("on", !scrobble.on), scrobble.copy(on = !scrobble.on, question = 0)) }
+                scrobble.asked?.let { count ->
+                  val askFocus = remember { FocusRequester() }
+                  // It comes a moment after the switch, often below the edge.
+                  val inView = remember { BringIntoViewRequester() }
+                  LaunchedEffect(Unit) { inView.bringIntoView() }
+                  TvSettingRow(
+                    TvText.takeOverTitle, "", arrow = true, onLeft = FocusRequester.Default,
+                    modifier = Modifier.bringIntoViewRequester(inView).semantics { liveRegion = LiveRegionMode.Polite }.showing(askFocus) {
+                      TvSheet.TakeOver(count) { takeOver ->
+                        // This row goes with its question: the focus moves up first.
+                        runCatching { scrobbleFocus.requestFocus() }
+                        send("hubScrobbleAnswer", JSONObject().put("takeOver", takeOver), scrobble.copy(question = 0))
+                      }
+                    },
+                  ) { enter() }
+                }
+              }
               if (h != null && h.signedIn) {
                 val outFocus = remember { FocusRequester() }
                 val outQuestion = TvSheet.Confirm(TvText.hubSignOut, TvText.hubSignOutQuestion, TvText.hubSignOut) {
@@ -636,6 +682,30 @@ fun TvSettingsPage(web: TvWeb, server: TvServer) {
                   }
                 }
                 TvSettingRow(TvText.lastfmSignOut, "", arrow = true, onLeft = FocusRequester.Default, modifier = Modifier.showing(outFocus) { outQuestion }) { enter() }
+              }
+            }
+            TvSettingsGroup.Scrobbling -> {
+              val x = excluded
+              val listFocus = remember { FocusRequester() }
+              TvSettingRow(
+                TvText.excludedTitle, if (x?.artists?.isEmpty() == true) TvText.excludedEmpty else "",
+                value = if (x == null) TvText.loading else x.artists.size.takeIf { it > 0 }?.toString(),
+                arrow = !x?.artists.isNullOrEmpty(), onLeft = FocusRequester.Default,
+                modifier = Modifier.showing(listFocus) {
+                  excluded?.artists?.takeIf { it.isNotEmpty() }?.let { names ->
+                    TvSheet.Choice(TvText.excludedTitle, names.map { TvChoice(it, it, TvText.scrobbleAgain) }, current = null) { name ->
+                      closeSheet()
+                      scope.launch { askExcluded("setExcluded", JSONObject().put("name", name).put("excluded", false)) }
+                    }
+                  }
+                },
+              ) { if (!excluded?.artists.isNullOrEmpty()) enter() }
+              if (x != null) TvSettingRow(
+                TvText.excludedServer, TvText.excludedServerNote, onLeft = FocusRequester.Default, switchOn = x.alsoOnServer, moreNoteLines = 1,
+                modifier = Modifier.plain(),
+              ) {
+                excluded = x.copy(alsoOnServer = !x.alsoOnServer)
+                scope.launch { askExcluded("setExcludedOnServer", JSONObject().put("on", !x.alsoOnServer)) }
               }
             }
             TvSettingsGroup.Playback -> {
@@ -939,6 +1009,8 @@ internal fun TvSettingRow(
   modifier: Modifier = Modifier,
   // A switch at the end instead of a value: TalkBack says "on"/"off" and the change.
   switchOn: Boolean? = null,
+  // For a note some languages need more room for.
+  moreNoteLines: Int = 0,
   onClick: () -> Unit = {},
 ) {
   val shape = RoundedCornerShape(12.dp)
@@ -967,7 +1039,7 @@ internal fun TvSettingRow(
     ) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         TvLabel(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        if (note.isNotEmpty()) TvLabel(note, fontSize = 14.sp, color = if (focusedLook) TvColors.Surface1 else TvColors.Subtext, maxLines = TvRules.noteLines(LocalDensity.current.fontScale), overflow = TextOverflow.Ellipsis)
+        if (note.isNotEmpty()) TvLabel(note, fontSize = 14.sp, color = if (focusedLook) TvColors.Surface1 else TvColors.Subtext, maxLines = TvRules.noteLines(LocalDensity.current.fontScale) + moreNoteLines, overflow = TextOverflow.Ellipsis)
       }
       if (value != null) {
         TvLabel(
@@ -1115,7 +1187,7 @@ private fun TvSheetPanel(
             note = choice.note.ifEmpty { null },
             checked = choice.id == sheet.current,
             danger = choice.danger,
-            radio = true,
+            radio = sheet.current != null,
             labelLanguage = choice.labelLanguage,
             modifier = if (i == startAt) Modifier.focusRequester(first) else Modifier,
           ) { sheet.onPick(choice.id) }
@@ -1237,6 +1309,12 @@ private fun TvSheetPanel(
         // The safe choice gets the first focus.
         TvSheetOption(TvText.cancel, null, checked = false, modifier = Modifier.focusRequester(first), onClick = onCancel)
         TvSheetOption(sheet.action, null, checked = false, danger = sheet.danger, onClick = sheet.onConfirm)
+      }
+      is TvSheet.TakeOver -> {
+        if (!inline) TvLabel(TvText.takeOverTitle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = TvFonts.Display, color = TvColors.Text, modifier = Modifier.semantics { heading() })
+        TvLabel(TvText.takeOverText(sheet.count), fontSize = 15.sp, color = TvColors.Subtext, modifier = Modifier.padding(bottom = 12.dp))
+        TvSheetOption(TvText.takeOver, null, checked = false, modifier = Modifier.focusRequester(first)) { sheet.onAnswer(true) }
+        TvSheetOption(TvText.fromNowOn, null, checked = false) { sheet.onAnswer(false) }
       }
       TvSheet.HubInfo -> TvHubInfo(first, onCancel, inline)
       TvSheet.Rail -> TvRailCustomizer(first)

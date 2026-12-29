@@ -10,6 +10,7 @@ import { fetchAlbumBrowsePage } from '@/lib/library/albumBrowseLoad';
 import { fetchLocalArtistCatalogChunk } from '@/lib/library/browseTextSearch';
 import { getLibraryBrowseScope } from '@/lib/library/libraryBrowseScope';
 import { useLibraryIndexStore } from '@/store/libraryIndexStore';
+import { structuredArtistNames } from '@/lib/api/openArtistRefs';
 import { star, unstar } from '@/lib/api/subsonicStarRating';
 import { requestTvLyrics } from './tvLyricsRequest';
 import { setTvEq, setTvLevelling, setTvTransition, tvAnalyzeAhead, tvAudioSettings } from './tvAudioSettings';
@@ -20,6 +21,8 @@ import { tvRadioPlay, tvRadioStop, tvRandomMix, watchTvRadio } from './tvMixPage
 import { tvPlayed } from './tvPlays';
 import { tvLibrarySync, tvLibrarySyncStatus } from './tvLibrarySync';
 import { tvHubCancel, tvHubPoll, tvHubSignOut, tvHubStart, tvHubState } from './tvHub';
+import { tvListened } from './tvListens';
+import { tvExcludedArtists, tvHubScrobble, tvHubScrobbleAnswer, tvIsExcluded, tvSetExcluded, tvSetExcludedOnServer } from './tvScrobble';
 import { tvLastfmDisconnect, tvLastfmStart, tvLastfmState } from './tvLastfm';
 import { tvHubRemoteCommand, tvHubReport, tvHubTakeoverFailed, tvHubPlayOn, tvHubTransfer, tvHubYielded } from './tvHubLink';
 import { tvBrowsedServerIds, tvSourceAll, tvSourceServer, tvSourceState, tvSourceToggle } from './tvSource';
@@ -139,6 +142,7 @@ function toTvSong(song: SubsonicSong) {
     gainPeak: song.replayGain?.trackPeak ?? null,
     serverId: song.serverId ?? null,
     artistId: song.artistId ?? null,
+    artists: structuredArtistNames(song.artists) ?? [],
   };
 }
 
@@ -387,6 +391,12 @@ const handlers: Record<string, (args: Args) => unknown> = {
   hubPoll: () => tvHubPoll(),
   hubCancel: () => tvHubCancel(),
   hubSignOut: () => tvHubSignOut(),
+  hubScrobble: (args: Args) => tvHubScrobble(args),
+  hubScrobbleAnswer: (args: Args) => tvHubScrobbleAnswer(args),
+  excludedArtists: () => tvExcludedArtists(),
+  isExcluded: (args: Args) => tvIsExcluded(args),
+  setExcluded: (args: Args) => tvSetExcluded(args),
+  setExcludedOnServer: (args: Args) => tvSetExcludedOnServer(args),
   lastfmState: () => tvLastfmState(),
   lastfmStart: () => tvLastfmStart(),
   lastfmDisconnect: () => tvLastfmDisconnect(),
@@ -417,6 +427,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
   playlists,
   playlist,
   played: (args: Args) => tvPlayed(args),
+  listened: (args: Args) => tvListened(args),
   resumeSave: (args: Args) => tvResumeSave(args),
   resumeRemove: (args: Args) => tvResumeRemove(args),
   resumePoints: (args: Args) => tvResumePoints(args),

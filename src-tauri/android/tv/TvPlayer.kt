@@ -92,6 +92,9 @@ object TvPlayer {
   /** Reports a song that counts as heard (`played`); set by the home screen. */
   @Volatile var playedSink: (suspend (JSONObject) -> Unit)? = null
   private val playCount = TvPlayCount()
+  /** Takes each finished listen, for the library's play history and the hub. */
+  @Volatile var listenedSink: (suspend (JSONObject) -> Unit)? = null
+  private val listen = TvListen(System::currentTimeMillis, SystemClock::elapsedRealtime)
   /** The queue index whose analysis was asked for ahead of its turn, or -1. */
   @Volatile private var analysedAhead = -1
   /** Called before the queue plays (the home screen stops the internet radio there). */
@@ -175,15 +178,19 @@ object TvPlayer {
         heldPaused = true
         scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
         _state.update { it.held() }
-      } else _state.update { s ->
-        failuresInRow = 0
-        s.sounding(e.optDouble("payload", 0.0))
+      } else {
+        _state.update { s ->
+          failuresInRow = 0
+          s.sounding(e.optDouble("payload", 0.0))
+        }
+        listenTo(_state.value)
       }
       "audio:progress" -> e.optJSONObject("payload")?.let { p ->
         _state.update { s ->
           s.progressed(p.optDouble("current_time", s.position), p.optDouble("duration", 0.0), p.optBoolean("buffering", false))
         }
         _state.value.let { s ->
+          listen.progress(s.position, s.duration, sounding = s.playing && !s.buffering)
           if (!s.buffering) reportPlayed(s, playCount.progress(s.position, s.duration, audio.countAt))
         }
         maybeChainNext()
@@ -194,6 +201,7 @@ object TvPlayer {
       "audio:ended" -> {
         val s = _state.value
         reportPlayed(s, playCount.ended())
+        reportListened("ended")
         android.util.Log.i("PsysonicTv", "track ended at ${s.index + 1}/${s.queue.size}")
         // The queue's own next song: with crossfade on, the engine ends the song early and
         // fades the next one in. AutoDJ without its own handoff still skips the quiet head.
@@ -213,10 +221,12 @@ object TvPlayer {
         val s = _state.value
         if (next == s.index + 1 && next < s.queue.size) {
           reportPlayed(s, playCount.ended())
+          reportListened("switch")
           val d = e.optDouble("payload", 0.0)
           android.util.Log.i("PsysonicTv", "gapless switch to ${next + 1}/${s.queue.size}")
           _state.update { it.copy(index = next, position = 0.0, duration = if (d > 0) d else it.queue[next].duration) }
           countFrom(next, 0.0)
+          listenTo(_state.value)
           writeResumePoint()
           syncSoon()
         }
@@ -240,6 +250,7 @@ object TvPlayer {
     val at = server
     if (song != null && at != null) TvHotCache.drop(at.forItem(song.serverId), song)
     _state.update { it.held(error = detail ?: "") }
+    listen.pause()
     val step = TvRules.afterFailure(failuresInRow, hasNext = s.index + 1 < s.queue.size)
     android.util.Log.w("PsysonicTv", "song ${s.index + 1}/${s.queue.size} failed ($failuresInRow in a row): $step")
     skipJob?.cancel()
@@ -374,6 +385,7 @@ object TvPlayer {
     qualified = source != null
     prepared = true
     playCount.clear()
+    reportListened("stop")
     _state.value = State(queue = songs, index = index, position = position, duration = songs[index].duration)
   }
 
@@ -445,6 +457,35 @@ object TvPlayer {
     playCount.begin("$index:${song.id}", startSecs, song.duration, audio.countAt, System.currentTimeMillis())
   }
 
+  private fun listenKey(index: Int, song: TvSong) = "$index:${song.id}"
+
+  /** The current song of [s] sounds: its listen begins, or goes on. */
+  private fun listenTo(s: State) {
+    val song = s.current ?: return
+    val server = server ?: return
+    listen.begin(listenKey(s.index, song), song.id, server.forItem(song.serverId).id, if (s.duration > 0) s.duration else song.duration)
+  }
+
+  /** The listen is over: on its way to the library, or null when there was none to keep. */
+  private fun reportListened(reason: String): Job? {
+    val heard = listen.finish(reason) ?: return null
+    val sink = listenedSink ?: return null
+    val o = JSONObject()
+      .put("serverId", heard.serverId)
+      .put("trackId", heard.trackId)
+      .put("startedAtMs", heard.startedAtMs)
+      .put("listenedSec", heard.listenedSec)
+      .put("positionMaxSec", heard.positionMaxSec)
+      .put("durationSec", heard.durationSec)
+      .put("reason", heard.reason)
+    return scope.launch { runCatching { sink(o) } }
+  }
+
+  /** The app closes: returns once the last listen is stored. */
+  suspend fun closeListen() {
+    reportListened("close")?.join()
+  }
+
   /** Reports the current song of [s] as heard; [startedAtMs] is null when it does not count (again). */
   private fun reportPlayed(s: State, startedAtMs: Long?) {
     val song = s.current
@@ -456,6 +497,7 @@ object TvPlayer {
       .put("serverId", server.forItem(song.serverId).id)
       .put("title", song.title)
       .put("artist", song.artist)
+      .put("artists", org.json.JSONArray(song.artists))
       .put("album", song.album)
       .put("albumId", song.albumId ?: JSONObject.NULL)
       .put("duration", if (s.duration > 0) s.duration else song.duration)
@@ -484,6 +526,8 @@ object TvPlayer {
     triggered = -1
     preloaded = -1
     setSuppress(false)
+    // Going on with the same song (the output was lost, a resumed point) stays one listen.
+    if (startSecs > 0 && listen.isOpen(listenKey(index, song))) listen.pause() else reportListened("skip")
     _state.update { it.loading(index, startSecs, song.duration) }
     countFrom(index, startSecs)
     val args = withAnalysis(withGain(JSONObject(), index), index)
@@ -722,6 +766,7 @@ object TvPlayer {
         heldStart = true
         heldPaused = false
         _state.update { it.held() }
+        listen.pause()
         scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }
         writeResumePoint()
         syncSoon()
@@ -752,7 +797,10 @@ object TvPlayer {
     if (!pausing) beforePlay?.invoke()
     scope.launch {
       runCatching { TvCore.call(if (pausing) "pause" else "resume", JSONObject()) }
-        .onSuccess { _state.update { it.copy(playing = !pausing) } }
+        .onSuccess {
+          _state.update { it.copy(playing = !pausing) }
+          if (pausing) listen.pause()
+        }
         // Nothing left to resume (the output was released): start the song there instead.
         .onFailure { if (!pausing && _state.value.index == s.index) playAt(s.index, startSecs = _state.value.position) }
     }
@@ -778,6 +826,7 @@ object TvPlayer {
     chained = -1
     plan = null
     playCount.clear()
+    reportListened("stop")
     starts++
     _state.value = State()
     scope.launch { tvAttempt { TvCore.call("pause", JSONObject()) } }

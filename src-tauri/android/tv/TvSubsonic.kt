@@ -72,6 +72,8 @@ data class TvSong(
   val serverId: String? = null,
   /** For the artist's photo behind the full-screen player. */
   val artistId: String? = null,
+  /** The single artists, main artist first, when the server names them. */
+  val artists: List<String> = emptyList(),
 )
 
 /**
@@ -317,6 +319,7 @@ object TvSubsonic {
         gainAlbum = s.optJSONObject("replayGain")?.takeIf { it.has("albumGain") }?.optDouble("albumGain"),
         gainPeak = s.optJSONObject("replayGain")?.takeIf { it.has("trackPeak") }?.optDouble("trackPeak"),
         artistId = s.optString("artistId").ifEmpty { null },
+        artists = s.optJSONArray("artists").mapObjects { it.optString("name") }.filter { it.isNotEmpty() },
       )
     }
 

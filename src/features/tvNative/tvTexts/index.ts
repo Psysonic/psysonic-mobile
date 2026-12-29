@@ -13,6 +13,7 @@ import { nl } from './nl';
 import { pl } from './pl';
 import { ro } from './ro';
 import { ru } from './ru';
+import { sharedTexts } from './shared';
 import { uk } from './uk';
 import { zh } from './zh';
 
@@ -24,7 +25,7 @@ export const TV_TEXTS: Record<string, Record<string, string>> = {
 /** What the native screens get: the language and its texts, English where one is missing. */
 export function tvTexts(lang: string): { lang: string; texts: Record<string, string> } {
   const code = TV_TEXTS[lang] ? lang : 'en';
-  return { lang: code, texts: { ...TV_TEXTS.en, ...TV_TEXTS[code] } };
+  return { lang: code, texts: { ...sharedTexts('en'), ...sharedTexts(code), ...TV_TEXTS.en, ...TV_TEXTS[code] } };
 }
 
 /** The TV's own language choice; until one exists, the device language decides. */
