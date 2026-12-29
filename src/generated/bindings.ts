@@ -136,6 +136,13 @@ export const commands = {
 	libraryPurgeServer: (serverId: string, includeAnalysis: boolean | null, includeOffline: boolean | null) => typedError<PurgeReportDto, string>(__TAURI_INVOKE("library_purge_server", { serverId, includeAnalysis, includeOffline })),
 	libraryMigrateServerIndexKeys: (mappings: LibraryServerKeyMigrationDto[]) => typedError<null, string>(__TAURI_INVOKE("library_migrate_server_index_keys", { mappings })),
 	libraryDeleteServerData: (serverId: string) => typedError<null, string>(__TAURI_INVOKE("library_delete_server_data", { serverId })),
+	audioEngineStatus: () => __TAURI_INVOKE<{
+	trackId: string,
+	serverId: string | null,
+	paused: boolean,
+	positionSecs: number | null,
+	durationSecs: number | null,
+} | null>("audio_engine_status"),
 	audioPause: (fadeSecs: number | null) => __TAURI_INVOKE<void>("audio_pause", { fadeSecs }),
 	/**
 	 *  Resume playback.
@@ -1127,6 +1134,14 @@ export type ArtifactInputDto = {
 	notFound?: boolean,
 	contentHash?: string | null,
 	expiresAt?: number | null,
+};
+
+export type AudioEngineStatus = {
+	trackId: string,
+	serverId: string | null,
+	paused: boolean,
+	positionSecs: number | null,
+	durationSecs: number | null,
 };
 
 /**  One row in the audio output device picker (`key` is persisted; `label` is display-only). */

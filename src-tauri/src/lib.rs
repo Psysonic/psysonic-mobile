@@ -198,6 +198,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             psysonic_library::commands::library_delete_server_data,
             // psysonic-audio (audio_play + audio_chain_preload excluded: >10 args
             // exceed specta's SpectaFn limit — see the note at their definitions)
+            audio::status_command::audio_engine_status,
             audio::transport_commands::audio_pause,
             audio::transport_commands::audio_resume,
             audio::transport_commands::audio_stop,
@@ -752,6 +753,7 @@ pub fn run() {
             show_track_notification,
             open_external_url,
             audio::commands::audio_play,
+            audio::status_command::audio_engine_status,
             audio::transport_commands::audio_pause,
             audio::transport_commands::audio_resume,
             audio::transport_commands::audio_stop,
