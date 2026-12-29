@@ -98,3 +98,57 @@ fn read_only_store_reads_with_the_identity_keys_it_finds() {
         Ok(0)
     );
 }
+
+#[test]
+fn a_reader_that_comes_and_goes_leaves_the_library_the_app_writes_undamaged() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const ROWS: usize = 3000;
+
+    let db = TestDatabase::new("read-only-beside-writes");
+    let app = LibraryStore::open_path_for_test(&db.path).unwrap();
+    let done = AtomicBool::new(false);
+
+    std::thread::scope(|threads| {
+        let readers: Vec<_> = (0..3)
+            .map(|_| {
+                threads.spawn(|| {
+                    let mut opened = 0;
+                    while !done.load(Ordering::Relaxed) || opened == 0 {
+                        // Closing one connection must not take the locks of the others along.
+                        let car = LibraryStore::open_read_only(&db.path).unwrap();
+                        let mut seen = 0;
+                        for _ in 0..5 {
+                            let now = artist_names(&car).len();
+                            assert!(now >= seen, "rows vanished: {seen}, then {now}");
+                            seen = now;
+                        }
+                        opened += 1;
+                    }
+                    opened
+                })
+            })
+            .collect();
+        for i in 0..ROWS {
+            insert_artist(&app, &format!("a{i}"), &format!("Band {i}")).unwrap();
+            if i % 500 == 0 {
+                app.with_conn("test.checkpoint", |conn| {
+                    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                })
+                .unwrap();
+            }
+        }
+        done.store(true, Ordering::Relaxed);
+        for reader in readers {
+            assert!(reader.join().unwrap() > 0);
+        }
+    });
+    drop(app);
+
+    let check: String = Connection::open(&db.path)
+        .unwrap()
+        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+    let left = LibraryStore::open_read_only(&db.path).unwrap();
+    assert_eq!(artist_names(&left).len(), ROWS);
+}
