@@ -346,6 +346,75 @@ pub(crate) fn list_index_artists_layer1_filtered(
     Ok((artists, total))
 }
 
+/// Every artist with an album credit in the scope, once per album.
+const CREDIT_CANDIDATES_CTE: &str = "\
+    credit_candidates AS ( \
+      SELECT ac.server_id, ac.artist_id, ac.album_id, s.pr \
+      FROM scope s \
+      CROSS JOIN artist_credit_projection ac \
+        ON ac.server_id = s.server_id AND ac.library_id = s.library_id \
+      WHERE ac.credit_kind = 'album' \
+      UNION \
+      SELECT ar.server_id, ar.id AS artist_id, ac.album_id, ac.pr \
+      FROM album_credits ac \
+      INNER JOIN artist ar ON ar.server_id = ac.server_id \
+        AND ar.name_fold = psysonic_lower_name(ac.credit_name) \
+    )";
+
+/// The letter buckets (`#`, `A` to `Z`, `OTHER`) that have an album artist in the scope, in
+/// that order: what asking the artist list for every single one would find, in one query.
+pub fn album_artist_letters(
+    store: &LibraryStore,
+    scopes: &[LibraryScopePair],
+) -> Result<Vec<String>, String> {
+    let scopes = non_empty_scopes(scopes)?;
+    let initial = "SELECT DISTINCT SUBSTR(COALESCE(ar.name_sort, ar.name), 1, 1)";
+    let (sql, binds) = match scopes {
+        // A whole server alone lists its artist table without looking at credits.
+        [LibraryScopePair {
+            server_id,
+            library_id: None,
+        }] => (
+            format!(
+                "{initial} FROM artist ar WHERE ar.server_id = ? AND ar.album_count IS NOT NULL"
+            ),
+            vec![SqlValue::Text(server_id.clone())],
+        ),
+        _ => {
+            let (cte, binds) = scope_cte_sql(scopes);
+            (
+                format!(
+                    "{cte}, {LEGACY_ALBUM_CREDITS_CTES}, {CREDIT_CANDIDATES_CTE} \
+                     {initial} FROM (SELECT DISTINCT server_id, artist_id FROM credit_candidates) cc \
+                     INNER JOIN artist ar ON ar.server_id = cc.server_id AND ar.id = cc.artist_id \
+                     WHERE ar.album_count IS NOT NULL"
+                ),
+                binds,
+            )
+        }
+    };
+    let initials = store.with_scope_detail_read_conn(|conn| {
+        conn.prepare(&sql)?
+            .query_map(params_from_iter(binds.iter()), |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    let found: HashSet<String> = initials
+        .iter()
+        .map(|initial| match initial.chars().next() {
+            Some(c) if c.is_ascii_digit() => "#".to_string(),
+            Some(c) if c.is_ascii_alphabetic() => c.to_ascii_uppercase().to_string(),
+            _ => "OTHER".to_string(),
+        })
+        .collect();
+    Ok(std::iter::once("#".to_string())
+        .chain(('A'..='Z').map(String::from))
+        .chain(std::iter::once("OTHER".to_string()))
+        .filter(|letter| found.contains(letter))
+        .collect())
+}
+
 /// Multi-server Album artists browse. Album credits can differ from every track
 /// performer, so derive them from `album_artist` and resolve the matching indexed
 /// artist row by its persisted Unicode fold before priority-deduplicating names.
@@ -368,19 +437,7 @@ pub(crate) fn list_index_artists_multi_scope_album_filtered(
         format!("ar.album_count IS NOT NULL AND {extra_where}")
     };
     let credits_cte = format!(
-        "{cte}, {LEGACY_ALBUM_CREDITS_CTES}, \
-          credit_candidates AS ( \
-            SELECT ac.server_id, ac.artist_id, ac.album_id, s.pr \
-            FROM scope s \
-            CROSS JOIN artist_credit_projection ac \
-              ON ac.server_id = s.server_id AND ac.library_id = s.library_id \
-            WHERE ac.credit_kind = 'album' \
-            UNION \
-            SELECT ar.server_id, ar.id AS artist_id, ac.album_id, ac.pr \
-            FROM album_credits ac \
-            INNER JOIN artist ar ON ar.server_id = ac.server_id \
-              AND ar.name_fold = psysonic_lower_name(ac.credit_name) \
-          ), \
+        "{cte}, {LEGACY_ALBUM_CREDITS_CTES}, {CREDIT_CANDIDATES_CTE}, \
           matched AS ( \
              SELECT ar.server_id, ar.id AS artist_id, ar.name AS artist, ar.name_fold, \
                     cc.album_id, cc.pr, ar.album_count AS indexed_album_count, \

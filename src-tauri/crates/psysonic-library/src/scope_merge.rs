@@ -20,6 +20,7 @@ mod track_browse;
 use common::{keyed_detail_track_source, scoped_track_join};
 
 pub use album_detail::album_detail;
+pub use artist_browse::album_artist_letters;
 pub use artist_detail::artist_detail;
 pub use browse_lists::{list_albums, list_artists};
 pub use entity_sources::resolve_entity_sources;
