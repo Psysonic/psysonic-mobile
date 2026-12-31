@@ -53,7 +53,9 @@ export default function ArtistDetailHeroMobile({
   const ratingSupport = useAuthStore(s => s.entityRatingSupportByServer[serverId] ?? 'unknown');
   const showStarRatings = useShowStarRatings();
   const backdrop = useArtistHeaderBackdrop(artist, albums, coverRef);
-  const fitNameRef = useFitTextToWidth(true, 34, 20);
+  // Longer than one line takes at the smallest size: over several lines instead.
+  const nameIsLong = artist.name.length > 30;
+  const fitNameRef = useFitTextToWidth(!nameIsLong, 34, 20);
 
   const wikiUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(artist.name)}`;
   const lastFmUrl = lastFmArtistUrl(info?.lastFmUrl, artist.name);
@@ -148,7 +150,7 @@ export default function ArtistDetailHeroMobile({
             </span>
           )}
           <div className="mobile-artist__title">
-            <h1 className="mobile-artist__name" ref={fitNameRef}>{artist.name}</h1>
+            <h1 className={`mobile-artist__name${nameIsLong ? ' mobile-artist__name--long' : ''}`} ref={fitNameRef}>{artist.name}</h1>
             <span className="mobile-artist__count">
               {t('artistDetail.albumCount_other', { count: artist.albumCount ?? 0 })}
             </span>

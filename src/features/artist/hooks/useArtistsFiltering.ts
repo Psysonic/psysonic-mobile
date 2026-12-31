@@ -86,7 +86,7 @@ export function useArtistsFiltering({
       out.push({ kind: 'letter', letter });
       const group = groups[letter];
       for (let i = 0; i < group.length; i++) {
-        out.push({ kind: 'artist', artist: group[i], isLastInLetter: i === group.length - 1 });
+        out.push({ kind: 'artist', letter, artist: group[i], isLastInLetter: i === group.length - 1 });
       }
     }
     return out;

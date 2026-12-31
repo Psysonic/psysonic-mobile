@@ -35,7 +35,7 @@ export const ARTIST_LIST_LAST_IN_LETTER_EST = 88;
 
 export type ArtistListFlatRow =
   | { kind: 'letter'; letter: string }
-  | { kind: 'artist'; artist: SubsonicArtist; isLastInLetter: boolean };
+  | { kind: 'artist'; letter: string; artist: SubsonicArtist; isLastInLetter: boolean };
 
 // Catppuccin accent colors — one is picked deterministically from the artist name
 const CTP_COLORS = [

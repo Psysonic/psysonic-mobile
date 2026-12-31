@@ -574,6 +574,20 @@ html[data-mobile-os='ios'][data-mobile-app] :is(
   border-radius: var(--ios-control-radius);
 }
 
+/* The filter above a track list: a search field like the others, as high as the buttons beside it. */
+html[data-mobile-os='ios'][data-mobile-app] :is(.playlist-filter-toolbar > div:first-child, .album-track-toolbar-filter) .input-search {
+  min-height: 40px;
+  padding-left: 40px;
+  border-color: transparent;
+  border-radius: var(--ios-control-radius);
+  background: var(--ios-fill);
+  font-size: 16px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] :is(.playlist-filter-toolbar > div:first-child, .album-track-toolbar-filter) > svg {
+  left: 14px !important;
+}
+
 html[data-mobile-os='ios'][data-mobile-app] .input {
   border-radius: 14px;
 }
@@ -762,8 +776,38 @@ html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__grabber {
   margin-bottom: 6px;
 }
 
+/* One line down the left side: the title, section names, labels and the controls' outer edge. */
 html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__header {
-  padding: 6px 16px 10px 24px;
+  padding: 6px 20px 10px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet:not(.mobile-sheet--queue, .mobile-sheet--song-info) .mobile-sheet__body {
+  padding-inline: 20px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-eq {
+  padding-inline: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet :is(
+  .mobile-source-section__title,
+  .mobile-orbit-form__label,
+  .mobile-orbit-form__helper,
+  .mobile-orbit-form__error,
+  .mobile-share-sheet__label,
+  .mobile-share-sheet__state,
+  .mobile-live-empty
+) {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet .orbit-pop--inline :is(
+  .orbit-participants-pop__head,
+  .orbit-participants-pop__row,
+  .orbit-settings-pop__row
+) {
+  padding-inline: 0;
 }
 
 /* Sideways, sheets stay clear of the Dynamic Island and do not run across the whole screen. */
@@ -822,6 +866,25 @@ html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet__header {
     gap: 10px;
   }
 
+  /* The player beside it shows what is playing: the rows get the room, and the finger a list
+     to scroll wherever it lands. */
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet--queue .queue-touch-now {
+    display: none;
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet--queue .orbit-queue-head {
+    padding-bottom: 8px;
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app]:has(.mobile-player) .mobile-sheet--queue .orbit-queue-head__meta {
+    display: none;
+  }
+
+  html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet .queue-touch-menu {
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+  }
+
   /* Lists and the equalizer need the column's whole height. */
   html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet-backdrop:has(> :is(.mobile-sheet--queue, .mobile-sheet--tall, .mobile-eq-sheet)) {
     padding-top: 10px !important;
@@ -878,6 +941,110 @@ html[data-mobile-os='ios'][data-mobile-app] .context-menu-divider {
 
 html[data-mobile-os='ios'][data-mobile-app] .context-submenu {
   border-radius: 16px;
+}
+
+/* ─── Queue rows: a marked row is a rounded shape that reaches 8 px beyond its cover and its
+   grip; the line between rows keeps to the text's edges ─── */
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-list-wrap {
+  padding: 0 12px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-list.overlay-scroll__viewport {
+  padding-inline: 0;
+  /* The first row scrolls to the very top on opening, so one pull closes the sheet. */
+  scroll-padding-top: 8px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-item {
+  position: relative;
+  padding: 6px 0 6px 8px;
+  border-bottom-color: transparent;
+  border-radius: 14px;
+  background-clip: padding-box;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-item:not(.active, .context-active, .bulk-selected, .queue-item--lifted, .queue-item--swiping)::after {
+  content: '';
+  position: absolute;
+  inset: auto 8px -1px;
+  height: 1px;
+  background: var(--mobile-row-border);
+}
+
+/* "Up next", "Added by radio": same edge and type as the headings above the list (inline on the desktop). */
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-divider {
+  padding: 12px 8px 4px;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .queue-panel--touch .queue-divider span {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  color: var(--text-secondary) !important;
+}
+
+/* ─── Orbit during a session: one left edge, the shapes of the other groups ─── */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room__people {
+  padding: 0 16px;
+  border-radius: var(--ios-control-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room__shuffle {
+  margin-inline: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room :is(.queue-touch-label, .queue-touch-now__row) {
+  padding-inline: 0;
+}
+
+/* The marked rows' 8 px lie in the page's own margin. The panel's own clip would cut their
+   round ends off; the list inside still clips what scrolls. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room .queue-panel--touch {
+  overflow: visible;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room .queue-list-wrap {
+  margin-inline: -8px;
+  padding: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room :is(
+  .orbit-guest-queue__section-head,
+  .orbit-guest-queue__pending,
+  .orbit-guest-queue__more,
+  .orbit-guest-queue__empty,
+  .orbit-guest-queue__footer
+) {
+  padding-inline: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room .orbit-guest-queue__current {
+  margin-inline: 0;
+  border-radius: var(--ios-group-radius);
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room .orbit-guest-queue__list {
+  margin-inline: -8px;
+  padding-inline: 0;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-orbit-room .orbit-guest-queue__pending .orbit-guest-queue__item {
+  padding-inline: 0;
+}
+
+/* An Orbit session heads the queue sheet: same edge as the queue below it, air instead of a line. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet--queue .orbit-queue-head {
+  padding: 0 20px 16px;
+  border-bottom: none;
+}
+
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet .lyrics-pane-footer {
+  border-top: none;
+  border-radius: var(--ios-control-radius);
+}
+
+/* Beside its knob a slider leaves the vertical drag to the sheet. */
+html[data-mobile-os='ios'][data-mobile-app] .mobile-sheet :is(.mobile-crossfade-length input[type='range'], .mobile-orbit-form__range) {
+  touch-action: pan-y;
 }
 
 /* ─── Undo bar: above the bars. Over a sheet or the player there are none ─── */
