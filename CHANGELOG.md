@@ -216,6 +216,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Without a connection, the song waits and carries on where it stopped once the network is back. The next song waits as well, and Pause ends the wait. Covers that were missing appear afterwards.
 
+### Phones: Back restarts the song without jumping ahead
+
+**By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#TBD](https://github.com/Psysonic/psysonic-mobile/pulls), reported by Fetta**
+
+* With gapless on, going back to the start late in a song could show the next one while the same song played again. The player and the queue now stay on the song you hear.
+
 ### Phones: quick switch between a server's two addresses
 
 **By [@Psychotoxical](https://github.com/Psychotoxical), mobile PR [#107](https://github.com/Psysonic/psysonic-mobile/pull/107), reported by moldavia**
