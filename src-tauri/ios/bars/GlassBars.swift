@@ -203,6 +203,22 @@ final class GlassBarsView: UIView, UITabBarDelegate {
         return GlassSymbol.image(symbol.name, size: symbol.size)
     }
 
+    /// Orbit's symbol while a session runs: a small dot at its upper right. The system's badge
+    /// without a number is a disc of a third of the symbol, lying on it. Part of the picture, so
+    /// it moves with the symbol; that takes fixed colours instead of the bar's tint.
+    private static func liveOrbit(_ color: UIColor, dot: UIColor) -> UIImage? {
+        guard let symbol = symbol("orbit")?.withTintColor(color, renderingMode: .alwaysOriginal) else { return nil }
+        let diameter: CGFloat = 6.5
+        // The same margin on both sides: the symbol stays in the middle of its tab.
+        let margin = CGSize(width: diameter - 1, height: 2)
+        let size = CGSize(width: symbol.size.width + 2 * margin.width, height: symbol.size.height + 2 * margin.height)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            symbol.draw(at: CGPoint(x: margin.width, y: margin.height))
+            dot.setFill()
+            UIBezierPath(ovalIn: CGRect(x: size.width - diameter, y: 0, width: diameter, height: diameter)).fill()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
     /// Its glass shapes flow into each other when they come close (folding).
     private let container: UIVisualEffectView = {
         let effect = UIGlassContainerEffect()
@@ -265,14 +281,23 @@ final class GlassBarsView: UIView, UITabBarDelegate {
             }
         }
         if let index = next.tabs.firstIndex(where: { $0.id == "orbit" }), let item = tabBar.items?[index] {
+            let live = next.badge == ""
             item.badgeColor = accent
-            item.badgeValue = next.badge
+            item.badgeValue = live ? nil : next.badge
             item.accessibilityValue = next.badgeLabel
+            if last?.tabs != next.tabs || last?.badge != next.badge || last?.accent != next.accent || last?.dark != next.dark {
+                item.image = live ? Self.liveOrbit(next.dark ? .white : .black, dot: accent) : Self.symbol("orbit")
+                item.selectedImage = live ? Self.liveOrbit(accent, dot: accent) : nil
+            }
         }
         selectActiveTab()
 
         if let current = next.tabs.first(where: { $0.id == next.active }) ?? next.tabs.first {
-            foldedTab.show(image: Self.symbol(current.id), label: current.label, tab: current.id, accent: accent)
+            let live = current.id == "orbit" && next.badge == ""
+            foldedTab.show(
+                image: live ? Self.liveOrbit(accent, dot: accent) : Self.symbol(current.id),
+                label: current.label, value: current.id == "orbit" ? next.badgeLabel : nil, tab: current.id, accent: accent
+            )
         }
         if let content = next.player { player.show(content, accent: accent, surface: UIColor(hex: next.surface)) }
 
@@ -588,11 +613,12 @@ private final class FoldedTabView: UIVisualEffectView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
-    func show(image: UIImage?, label: String, tab: String, accent: UIColor) {
+    func show(image: UIImage?, label: String, value: String?, tab: String, accent: UIColor) {
         self.tab = tab
         button.setImage(image, for: .normal)
         button.tintColor = accent
         button.accessibilityLabel = label
+        button.accessibilityValue = value
     }
 
     override func layoutSubviews() {

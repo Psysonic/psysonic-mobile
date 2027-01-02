@@ -92,17 +92,22 @@ export default function MobileEqSheet({ onClose }: Props) {
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(area);
-    // The sheet closes when its content is pulled down at the top; on the curve that pull
-    // moves a band instead.
+    return () => ro.disconnect();
+  }, []);
+
+  // The sheet closes when its content is pulled down at the top; on the curve that pull
+  // moves a band instead. Switched off, the curve is a picture: the sheet scrolls and closes.
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || !enabled) return undefined;
     const stop = (e: TouchEvent) => e.stopPropagation();
     area.addEventListener('touchstart', stop, { passive: true });
     area.addEventListener('touchmove', stop, { passive: true });
     return () => {
-      ro.disconnect();
       area.removeEventListener('touchstart', stop);
       area.removeEventListener('touchmove', stop);
     };
-  }, []);
+  }, [enabled]);
 
   const pxPerDb = (size.height - G.padT - G.padB) / (G.dbMax - G.dbMin);
 

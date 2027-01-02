@@ -20,6 +20,7 @@ interface TileProps {
   onOpenArtist: (id: string, serverId?: string) => void;
   openContextMenu: PlayerState['openContextMenu'];
   t: TFunction;
+  letterOf?: (artist: SubsonicArtist) => string;
 }
 
 type TilePropsShared = Omit<TileProps, 'artist'>;
@@ -31,6 +32,7 @@ function ArtistGridTile({ artist, ...rest }: TileProps) {
   const isNowPlaying = useIsNowPlaying('artist', artist.id, artist.serverId);
   return (
     <div
+      data-letter={rest.letterOf?.(artist)}
       className={`artist-card${rest.selectionMode ? ' artist-card--selectable' : ''}${rest.selectionMode && rest.selectedIds.has(entityKey) ? ' artist-card--selected' : ''}${isNowPlaying ? ' artist-card--now-playing' : ''}`}
       onClick={() => {
         if (rest.selectionMode) {
@@ -80,6 +82,8 @@ interface Props {
   t: TFunction;
   /** A fixed number of columns (the touch layout switch). */
   columns?: number;
+  /** The letter an artist is listed under, for the touch letter row (`useLetterInView`). */
+  letterOf?: (artist: SubsonicArtist) => string;
 }
 
 /**
@@ -98,6 +102,7 @@ export function ArtistsGridView({
   openContextMenu,
   t,
   columns,
+  letterOf,
 }: Props) {
   const tilePropsShared: TilePropsShared = {
     selectionMode,
@@ -108,6 +113,7 @@ export function ArtistsGridView({
     onOpenArtist,
     openContextMenu,
     t,
+    letterOf,
   };
 
   return (

@@ -2200,7 +2200,10 @@ html[data-mobile-app]:has(.mobile-sheet-backdrop) :is(
 }
 
 .app-shell[data-mobile-app] .genre-pill {
+  max-width: 100%;
   padding: 0.3em 0.65em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The route host pads 16px; a page's own `.content-body` must not add another 16. */
@@ -2642,6 +2645,32 @@ html[data-mobile-app] .app-shell {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* A finger leaves `:hover` behind on the row it touched last; only a state marks a row here. */
+.queue-panel--touch .queue-item:hover:not(.active, .context-active, .bulk-selected, .queue-item--lifted, .queue-item--swiping) {
+  background: none;
+  color: var(--text-secondary);
+}
+
+.queue-panel--touch .queue-item:hover:not(.active, .context-active) .queue-item-artist {
+  color: var(--text-muted);
+}
+
+.app-shell[data-mobile-app] :is(
+  .artist-row:not(.selected),
+  .playlist-row,
+  .song-list-row,
+  .search-result-item:not(.active, .context-active),
+  .orbit-guest-queue__item
+):hover,
+.orbit-pop--inline :is(.orbit-participants-pop__row, .orbit-settings-pop__row):hover {
+  background: none;
+}
+
+.app-shell[data-mobile-app] .context-menu-item:hover:not(.active) {
+  background: none;
+  color: var(--text-primary);
 }
 
 /* The held row (`useTouchQueueReorder`) lifts off and follows the finger. */
@@ -3346,6 +3375,16 @@ html[data-mobile-app] .mobile-sheet .lyrics-status {
   text-overflow: ellipsis;
 }
 
+/* The one place that shows a very long name in full: smaller, and over several lines. */
+.mobile-artist__name--long {
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.6);
+}
+
 .mobile-artist__count {
   font-size: 15px;
   color: rgba(255, 255, 255, 0.82);
@@ -3943,6 +3982,32 @@ button.mobile-artist-bio__card:active {
   margin: -6px 0 0;
   font-size: 14px;
   color: var(--text-secondary);
+}
+
+/* A word longer than the line breaks instead of running out of the page. */
+.mobile-album__title,
+.mobile-album__artist,
+.mobile-large-title {
+  overflow-wrap: anywhere;
+}
+
+/* Playlist tiles: the title is a flex row, so its text has to do the shortening. */
+.app-shell[data-mobile-app] .album-card-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The virtual list places rows by a fixed height: a name takes one line, whatever its length. */
+.app-shell[data-mobile-app] .artist-row > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-shell[data-mobile-app] .artist-row :is(.artist-name, .artist-meta) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-downloads__empty {
@@ -5765,6 +5830,17 @@ html[data-mobile-bars='collapsed'] .mobile-orbit-room {
     justify-content: center;
   }
 
+  /* Its content is taller than a phone on its side: it scrolls, and the target list opens
+     downward, where the scrolling reaches it. */
+  .mobile-sheet--audio .mobile-sheet__body {
+    overflow-y: auto;
+  }
+
+  .mobile-sheet--audio .mobile-more-menu--above .mobile-more-menu__list {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+
   .mobile-sheet {
     width: min(100%, 720px);
   }
@@ -6362,6 +6438,14 @@ html[data-mobile-reordering] .playlist-reorder-hint {
 
 .mobile-eq__curve.is-off {
   opacity: 0.45;
+  touch-action: auto;
+}
+
+/* Sideways the curve would fill the sheet and take every finger: it leaves room to scroll by. */
+@media (orientation: landscape) {
+  .mobile-eq__curve {
+    height: 170px;
+  }
 }
 
 .mobile-eq__canvas {

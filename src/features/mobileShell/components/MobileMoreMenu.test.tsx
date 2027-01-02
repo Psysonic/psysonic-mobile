@@ -24,6 +24,19 @@ describe('MobileMoreMenu', () => {
     expect(screen.getAllByRole('menuitem').map(el => el.textContent)).toEqual(['Action a', 'Action b']);
   });
 
+  it('scrolls its list into view in a sheet, and leaves a page where it is', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const { unmount } = renderWithProviders(<MobileMoreMenu items={[action('a')]} />);
+    openMenu();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    unmount();
+
+    renderWithProviders(<div className="mobile-sheet__body"><MobileMoreMenu items={[action('a')]} /></div>);
+    openMenu();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
   it('runs the picked action and closes', () => {
     const onSelect = vi.fn();
     renderWithProviders(<MobileMoreMenu items={[action('a', { onSelect })]} />);

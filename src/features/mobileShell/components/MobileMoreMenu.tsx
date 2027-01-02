@@ -66,6 +66,12 @@ export default function MobileMoreMenu({ items, trigger, placement = 'below', cl
     };
   }, [open]);
 
+  // In a sheet that scrolls, the list may open below its edge.
+  useEffect(() => {
+    const list = open ? rootRef.current?.querySelector('.mobile-more-menu__list') : null;
+    if (list?.closest('.mobile-sheet__body')) list.scrollIntoView?.({ block: 'nearest' });
+  }, [open]);
+
   const shareLabel = t('contextMenu.shareLink');
   const actions: MobileMoreMenuAction[] = items.flatMap(item => (isShare(item)
     ? shareModel.methods.map(method => ({

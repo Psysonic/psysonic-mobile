@@ -4,6 +4,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 
 import { renderWithProviders } from '@/test/helpers/renderWithProviders';
+import { dispatchTouch } from '@/test/helpers/touch';
 import { EQ_BANDS, useEqStore } from '@/store/eqStore';
 import MobileEqSheet from './MobileEqSheet';
 import { useMobileOutputStore } from '@/features/mobileShell/utils/mobileEqDevice';
@@ -59,6 +60,19 @@ describe('MobileEqSheet', () => {
     fireEvent.pointerUp(curve(), { pointerId: 1 });
     expect(useEqStore.getState().gains.filter((g, i) => i !== 8 && g !== 0)).toEqual([]);
     expect(useEqStore.getState().activePreset).toBeNull();
+  });
+
+  it('the curve keeps the finger only while the EQ is on', () => {
+    const pull = () => {
+      dispatchTouch(curve(), 'touchstart', { x: 100, y: 100 });
+      return dispatchTouch(curve(), 'touchmove', { x: 100, y: 130 }).defaultPrevented;
+    };
+    render();
+    // The sheet takes a pull by preventing its default.
+    expect(pull()).toBe(false);
+    dispatchTouch(curve(), 'touchend', { x: 100, y: 130 });
+    fireEvent.click(within(sheet()).getByRole('switch', { name: 'Enable Equalizer' }));
+    expect(pull()).toBe(true);
   });
 
   it('does not move bands while the EQ is off', () => {

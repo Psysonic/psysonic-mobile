@@ -123,7 +123,7 @@ export function ArtistsListView({
     return (
       <>
         {letters.map(letter => (
-          <div key={letter} style={{ marginBottom: '1.5rem' }}>
+          <div key={letter} data-letter={letter} style={{ marginBottom: '1.5rem' }}>
             <h3 className="letter-heading">{letter === OTHER_BUCKET ? t('artists.other') : letter}</h3>
             <div className="artist-list">
               {groups[letter].map(artist => (
@@ -152,6 +152,7 @@ export function ArtistsListView({
             return (
               <div
                 key={vi.key}
+                data-letter={row.letter}
                 style={{
                   position: 'absolute',
                   top: 0,
@@ -168,6 +169,7 @@ export function ArtistsListView({
           return (
             <div
               key={vi.key}
+              data-letter={row.letter}
               style={{
                 position: 'absolute',
                 top: 0,

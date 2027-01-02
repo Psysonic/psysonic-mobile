@@ -7,6 +7,7 @@ import { IS_MOBILE_SHELL } from '@/lib/util/platform';
 import SelectionToggleButton from '@/ui/SelectionToggleButton';
 import StarFilterButton from '@/ui/StarFilterButton';
 import OverlayScrollArea from '@/ui/OverlayScrollArea';
+import type { SubsonicArtist } from '@/lib/api/subsonicTypes';
 import { usePlayerStore } from '@/features/playback/store/playerStore';
 import { useAuthStore } from '@/store/authStore';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +20,7 @@ import {
   ALL_SENTINEL,
   ALPHABET,
   OTHER_BUCKET,
+  artistLetterBucket,
   ARTIST_LIST_LAST_IN_LETTER_EST,
   ARTIST_LIST_LETTER_ROW_EST,
   ARTIST_LIST_ROW_EST,
@@ -31,6 +33,7 @@ import { useMainstageInpageHeaderTight } from '@/lib/hooks/useMainstageInpageHea
 import { useClientSliceInfiniteScroll } from '@/lib/hooks/useClientSliceInfiniteScroll';
 import { useInpageScrollSentinel } from '@/lib/hooks/useInpageScrollSentinel';
 import { useInpageScrollViewport } from '@/lib/hooks/useInpageScrollViewport';
+import ArtistLetterChips from '@/features/artist/components/ArtistLetterChips';
 import { ArtistsGridView } from '@/features/artist/components/ArtistsGridView';
 import { ArtistsListView } from '@/features/artist/components/ArtistsListView';
 import InpageScrollSentinel from '@/ui/InpageScrollSentinel';
@@ -201,6 +204,11 @@ export default function Artists() {
     artists, filter: effectiveFilter, letterFilter, starredOnly, visibleCount, viewMode, ignoredArticles,
     useIndexedSortKey: textSearchActive ? textSearchUsesIndexedSortKey : useIndexedSortKey,
   });
+
+  // The touch letter row follows the list; the desktop's does not.
+  const letterOf = IS_MOBILE_SHELL
+    ? (artist: SubsonicArtist) => artistLetterBucket(artist, ignoredArticles, textSearchActive ? textSearchUsesIndexedSortKey : useIndexedSortKey)
+    : undefined;
 
   const pendingLetterMatch =
     browseMode === 'slice'
@@ -484,19 +492,7 @@ export default function Artists() {
               {t('artists.browse.creditMode.track')}
             </button>
           </div>
-          <div className="mobile-chip-row mobile-chip-row--letters">
-            {ALPHABET.map(l => (
-              <button
-                key={l}
-                type="button"
-                onClick={() => setLetterFilter(l)}
-                className={`btn btn-surface${letterFilter === l ? ' btn-sort-active' : ''}`}
-                aria-pressed={letterFilter === l}
-              >
-                {l === ALL_SENTINEL ? t('artists.all') : l === OTHER_BUCKET ? t('artists.other') : l}
-              </button>
-            ))}
-          </div>
+          <ArtistLetterChips letterFilter={letterFilter} onSelect={setLetterFilter} scrollEl={artistsScrollBodyEl} />
         </div>
       ) : (
       <div className="mainstage-inpage-toolbar">
@@ -643,6 +639,7 @@ export default function Artists() {
             openContextMenu={openContextMenu}
             t={t}
             columns={IS_MOBILE_SHELL ? mobileGrid.columns : undefined}
+            letterOf={letterOf}
           />
         )}
 
